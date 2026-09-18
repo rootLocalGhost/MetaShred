@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Upper intact media frame within 66dp safe zone (21..87) -->
+    <path
+        android:fillColor="#1B3B2B"
+        android:pathData="M36,30 L72,30 C75.3,30 78,32.7 78,36 L78,51.5 C71,54.5 63,53.5 54,50.5 C45,47.5 37,47 30,50.5 L30,36 C30,32.7 32.7,30 36,30 Z" />
+
+    <!-- Minimalist lens / sun dot cut out in background tone -->
+    <path
+        android:fillColor="#E4EFE8"
+        android:pathData="M41.5,39.5 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+
+    <!-- Shredder wave accent -->
+    <path
+        android:strokeColor="#3A6B52"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M29,56.5 C37,52.5 45.5,53 54,56 C62.5,59 71,59.5 79,55.5" />
+
+    <!-- Shredded clean strips below the wave -->
+    <path
+        android:fillColor="#1B3B2B"
+        android:pathData="M33,62 L39,62 C40.1,62 41,62.9 41,64 L41,76 C41,77.1 40.1,78 39,78 L33,78 C31.9,78 31,77.1 31,76 L31,64 C31,62.9 31.9,62 33,62 Z" />
+    <path
+        android:fillColor="#1B3B2B"
+        android:pathData="M51,63 L57,63 C58.1,63 59,63.9 59,65 L59,76 C59,77.1 58.1,78 57,78 L51,78 C49.9,78 49,77.1 49,76 L49,65 C49,63.9 49.9,63 51,63 Z" />
+    <path
+        android:fillColor="#1B3B2B"
+        android:pathData="M69,61.5 L75,61.5 C76.1,61.5 77,62.4 77,63.5 L77,76 C77,77.1 76.1,78 75,78 L69,78 C67.9,78 67,77.1 67,76 L67,63.5 C67,62.4 67.9,61.5 69,61.5 Z" />
+</vector>
