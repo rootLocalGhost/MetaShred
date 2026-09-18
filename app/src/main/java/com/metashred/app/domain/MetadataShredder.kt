@@ -1,0 +1,773 @@
+package com.metashred.app.domain
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.media.MediaMuxer
+import android.net.Uri
+import android.os.Build
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
+import androidx.exifinterface.media.ExifInterface
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.security.SecureRandom
+import java.util.Locale
+import java.util.UUID
+
+enum class MediaKind {
+    IMAGE,
+    VIDEO,
+    AUDIO,
+    UNSUPPORTED
+}
+
+data class MetadataTag(
+    val category: String,
+    val label: String,
+    val value: String
+)
+
+data class ShreddedItemResult(
+    val id: String = UUID.randomUUID().toString(),
+    val sourceUri: Uri,
+    val originalFileName: String,
+    val randomizedFileName: String,
+    val extension: String,
+    val mimeType: String,
+    val mediaKind: MediaKind,
+    val shreddedFile: File?,
+    val originalSizeBytes: Long,
+    val shreddedSizeBytes: Long,
+    val wipedTags: List<MetadataTag>,
+    val isSupported: Boolean,
+    val errorMessage: String? = null
+) {
+    fun currentFileName(randomize: Boolean): String =
+        shreddedFile?.name ?: if (randomize) randomizedFileName else originalFileName
+}
+
+class MetadataShredder(private val context: Context) {
+
+    private val secureRandom = SecureRandom()
+    private val shreddedDir: File
+        get() = File(context.cacheDir, SHREDDED_DIR_NAME).apply {
+            if (!exists()) mkdirs()
+        }
+
+    suspend fun shredBatch(
+        uris: List<Uri>,
+        randomizeFilenames: Boolean,
+        onProgress: (completed: Int) -> Unit
+    ): List<ShreddedItemResult> = withContext(Dispatchers.IO) {
+        purgeShreddedCache()
+        val results = mutableListOf<ShreddedItemResult>()
+        val usedNames = mutableSetOf<String>()
+
+        uris.forEachIndexed { index, uri ->
+            val result = shredSingle(uri, randomizeFilenames, usedNames)
+            results.add(result)
+            onProgress(index + 1)
+        }
+        results
+    }
+
+    fun applyFilenamePreference(
+        items: List<ShreddedItemResult>,
+        randomizeFilenames: Boolean
+    ): List<ShreddedItemResult> {
+        val dir = shreddedDir
+        val usedNames = mutableSetOf<String>()
+
+        return items.map { item ->
+            val currentFile = item.shreddedFile
+            if (!item.isSupported || currentFile == null || !currentFile.exists()) {
+                return@map item
+            }
+
+            val desiredName = if (randomizeFilenames) {
+                item.randomizedFileName
+            } else {
+                ensureUniqueFileName(
+                    sanitizeFileName(item.originalFileName, item.extension),
+                    item.extension,
+                    usedNames
+                )
+            }
+            usedNames.add(desiredName.lowercase(Locale.US))
+
+            if (currentFile.name == desiredName) {
+                return@map item
+            }
+
+            val targetFile = File(dir, desiredName)
+            val renamed = if (targetFile.exists()) {
+                currentFile
+            } else if (currentFile.renameTo(targetFile)) {
+                targetFile
+            } else {
+                currentFile
+            }
+            item.copy(shreddedFile = renamed)
+        }
+    }
+
+    fun purgeShreddedCache() {
+        val dir = File(context.cacheDir, SHREDDED_DIR_NAME)
+        if (dir.exists()) {
+            dir.listFiles()?.forEach { it.deleteRecursively() }
+        }
+    }
+
+    private fun shredSingle(
+        uri: Uri,
+        randomizeFilenames: Boolean,
+        usedNames: MutableSet<String>
+    ): ShreddedItemResult {
+        val (rawName, sizeBytes) = queryFileDetails(uri)
+        val detectedMime = resolveMimeType(uri, rawName)
+        val extension = resolveExtension(rawName, detectedMime)
+        val originalName = sanitizeFileName(rawName, extension)
+        val randomName = generateRandomFileName(extension)
+        val mediaKind = classifyMediaKind(detectedMime, extension)
+
+        if (mediaKind == MediaKind.UNSUPPORTED) {
+            return ShreddedItemResult(
+                sourceUri = uri,
+                originalFileName = originalName,
+                randomizedFileName = randomName,
+                extension = extension,
+                mimeType = detectedMime,
+                mediaKind = MediaKind.UNSUPPORTED,
+                shreddedFile = null,
+                originalSizeBytes = sizeBytes,
+                shreddedSizeBytes = 0L,
+                wipedTags = emptyList(),
+                isSupported = false,
+                errorMessage = buildUnsupportedMessage(extension, detectedMime)
+            )
+        }
+
+        val initialTargetName = if (randomizeFilenames) {
+            randomName
+        } else {
+            ensureUniqueFileName(originalName, extension, usedNames)
+        }
+        usedNames.add(initialTargetName.lowercase(Locale.US))
+
+        return when (mediaKind) {
+            MediaKind.IMAGE -> shredImage(
+                uri = uri,
+                originalName = originalName,
+                randomName = randomName,
+                targetName = initialTargetName,
+                extension = extension,
+                mimeType = detectedMime,
+                originalSizeBytes = sizeBytes
+            )
+            MediaKind.VIDEO, MediaKind.AUDIO -> shredMediaContainer(
+                uri = uri,
+                originalName = originalName,
+                randomName = randomName,
+                targetName = initialTargetName,
+                extension = extension,
+                mimeType = detectedMime,
+                mediaKind = mediaKind,
+                originalSizeBytes = sizeBytes
+            )
+            MediaKind.UNSUPPORTED -> error("Handled above")
+        }
+    }
+
+    private fun shredImage(
+        uri: Uri,
+        originalName: String,
+        randomName: String,
+        targetName: String,
+        extension: String,
+        mimeType: String,
+        originalSizeBytes: Long
+    ): ShreddedItemResult {
+        val wipedTags = mutableListOf<MetadataTag>()
+        var orientation = ExifInterface.ORIENTATION_NORMAL
+
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val exif = ExifInterface(input)
+                orientation = exif.getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+                wipedTags.addAll(extractImageMetadata(exif))
+            }
+        } catch (_: Exception) {
+            // If EXIF parsing fails on a malformed header, proceed with pixel-level decode/re-encode
+        }
+
+        val decodedBitmap = try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                BitmapFactory.decodeStream(input)
+            }
+        } catch (e: Exception) {
+            return ShreddedItemResult(
+                sourceUri = uri,
+                originalFileName = originalName,
+                randomizedFileName = randomName,
+                extension = extension,
+                mimeType = mimeType,
+                mediaKind = MediaKind.IMAGE,
+                shreddedFile = null,
+                originalSizeBytes = originalSizeBytes,
+                shreddedSizeBytes = 0L,
+                wipedTags = wipedTags,
+                isSupported = false,
+                errorMessage = "Could not decode image: ${e.localizedMessage ?: "corrupted stream"}"
+            )
+        }
+
+        if (decodedBitmap == null) {
+            return ShreddedItemResult(
+                sourceUri = uri,
+                originalFileName = originalName,
+                randomizedFileName = randomName,
+                extension = extension,
+                mimeType = mimeType,
+                mediaKind = MediaKind.IMAGE,
+                shreddedFile = null,
+                originalSizeBytes = originalSizeBytes,
+                shreddedSizeBytes = 0L,
+                wipedTags = wipedTags,
+                isSupported = false,
+                errorMessage = "Unsupported or corrupted image format."
+            )
+        }
+
+        val orientedBitmap = applyExifOrientation(decodedBitmap, orientation)
+        if (orientedBitmap !== decodedBitmap) {
+            decodedBitmap.recycle()
+        }
+
+        val (compressFormat, finalExt, finalMime) = resolveImageEncodeSpec(mimeType, extension)
+        val finalRandomName = if (finalExt == extension) {
+            randomName
+        } else {
+            "${randomName.substringBeforeLast('.')}.$finalExt"
+        }
+        val finalTargetName = if (targetName.endsWith(".$finalExt", ignoreCase = true)) {
+            targetName
+        } else {
+            "${targetName.substringBeforeLast('.')}.$finalExt"
+        }
+
+        val outFile = File(shreddedDir, finalTargetName)
+        try {
+            FileOutputStream(outFile).use { fos ->
+                val quality = if (compressFormat == Bitmap.CompressFormat.PNG) 100 else 96
+                val success = orientedBitmap.compress(compressFormat, quality, fos)
+                if (!success) {
+                    throw IllegalStateException("Bitmap compression failed")
+                }
+            }
+        } catch (e: Exception) {
+            outFile.delete()
+            return ShreddedItemResult(
+                sourceUri = uri,
+                originalFileName = originalName,
+                randomizedFileName = finalRandomName,
+                extension = finalExt,
+                mimeType = finalMime,
+                mediaKind = MediaKind.IMAGE,
+                shreddedFile = null,
+                originalSizeBytes = originalSizeBytes,
+                shreddedSizeBytes = 0L,
+                wipedTags = wipedTags,
+                isSupported = false,
+                errorMessage = "Failed to write clean image: ${e.localizedMessage ?: "I/O error"}"
+            )
+        } finally {
+            orientedBitmap.recycle()
+        }
+
+        return ShreddedItemResult(
+            sourceUri = uri,
+            originalFileName = originalName,
+            randomizedFileName = finalRandomName,
+            extension = finalExt,
+            mimeType = finalMime,
+            mediaKind = MediaKind.IMAGE,
+            shreddedFile = outFile,
+            originalSizeBytes = originalSizeBytes,
+            shreddedSizeBytes = outFile.length(),
+            wipedTags = wipedTags,
+            isSupported = true
+        )
+    }
+
+    private fun shredMediaContainer(
+        uri: Uri,
+        originalName: String,
+        randomName: String,
+        targetName: String,
+        extension: String,
+        mimeType: String,
+        mediaKind: MediaKind,
+        originalSizeBytes: Long
+    ): ShreddedItemResult {
+        val wipedTags = mutableListOf<MetadataTag>()
+        var rotationDegrees = 0
+
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            wipedTags.addAll(extractContainerMetadata(retriever))
+            rotationDegrees = retriever
+                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                ?.toIntOrNull() ?: 0
+        } catch (_: Exception) {
+            // Continue to MediaExtractor remux even if retriever misses optional atoms
+        } finally {
+            runCatching { retriever.release() }
+        }
+
+        val muxerFormat = resolveMuxerOutputFormat(mimeType, extension)
+        if (muxerFormat == null) {
+            return ShreddedItemResult(
+                sourceUri = uri,
+                originalFileName = originalName,
+                randomizedFileName = randomName,
+                extension = extension,
+                mimeType = mimeType,
+                mediaKind = mediaKind,
+                shreddedFile = null,
+                originalSizeBytes = originalSizeBytes,
+                shreddedSizeBytes = 0L,
+                wipedTags = wipedTags,
+                isSupported = false,
+                errorMessage = buildUnsupportedMessage(extension, mimeType)
+            )
+        }
+
+        val outFile = File(shreddedDir, targetName)
+        val extractor = MediaExtractor()
+        var muxer: MediaMuxer? = null
+
+        try {
+            extractor.setDataSource(context, uri, null)
+            muxer = MediaMuxer(outFile.absolutePath, muxerFormat)
+
+            if (mediaKind == MediaKind.VIDEO && rotationDegrees != 0) {
+                muxer.setOrientationHint(rotationDegrees)
+            }
+
+            val trackIndexMap = mutableMapOf<Int, Int>()
+            var maxBufferSize = DEFAULT_BUFFER_SIZE
+
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val trackMime = format.getString(MediaFormat.KEY_MIME) ?: continue
+                if (trackMime.startsWith("video/") || trackMime.startsWith("audio/")) {
+                    val muxerTrackIndex = muxer.addTrack(format)
+                    trackIndexMap[i] = muxerTrackIndex
+                    extractor.selectTrack(i)
+                    if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                        val trackMax = format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
+                        if (trackMax > maxBufferSize) {
+                            maxBufferSize = trackMax
+                        }
+                    }
+                }
+            }
+
+            if (trackIndexMap.isEmpty()) {
+                throw IllegalStateException("No supported audio or video tracks found in container.")
+            }
+
+            muxer.start()
+
+            val buffer = ByteBuffer.allocate(maxBufferSize)
+            val bufferInfo = MediaCodec.BufferInfo()
+
+            while (true) {
+                buffer.clear()
+                val sampleSize = extractor.readSampleData(buffer, 0)
+                if (sampleSize < 0) break
+
+                val sourceTrackIndex = extractor.sampleTrackIndex
+                val targetTrackIndex = trackIndexMap[sourceTrackIndex]
+                if (targetTrackIndex != null) {
+                    bufferInfo.offset = 0
+                    bufferInfo.size = sampleSize
+                    bufferInfo.presentationTimeUs = extractor.sampleTime
+                    bufferInfo.flags = extractor.sampleFlags
+                    muxer.writeSampleData(targetTrackIndex, buffer, bufferInfo)
+                }
+                extractor.advance()
+            }
+
+            muxer.stop()
+        } catch (e: Exception) {
+            outFile.delete()
+            return ShreddedItemResult(
+                sourceUri = uri,
+                originalFileName = originalName,
+                randomizedFileName = randomName,
+                extension = extension,
+                mimeType = mimeType,
+                mediaKind = mediaKind,
+                shreddedFile = null,
+                originalSizeBytes = originalSizeBytes,
+                shreddedSizeBytes = 0L,
+                wipedTags = wipedTags,
+                isSupported = false,
+                errorMessage = "Container remux failed (${extension.uppercase(Locale.US)}): " +
+                    (e.localizedMessage ?: "unsupported codec or track layout")
+            )
+        } finally {
+            runCatching { muxer?.release() }
+            runCatching { extractor.release() }
+        }
+
+        return ShreddedItemResult(
+            sourceUri = uri,
+            originalFileName = originalName,
+            randomizedFileName = randomName,
+            extension = extension,
+            mimeType = mimeType,
+            mediaKind = mediaKind,
+            shreddedFile = outFile,
+            originalSizeBytes = originalSizeBytes,
+            shreddedSizeBytes = outFile.length(),
+            wipedTags = wipedTags,
+            isSupported = true
+        )
+    }
+
+    private fun extractImageMetadata(exif: ExifInterface): List<MetadataTag> {
+        val tags = mutableListOf<MetadataTag>()
+
+        val latLong = exif.latLong
+        if (latLong != null) {
+            tags.add(
+                MetadataTag(
+                    category = "GPS",
+                    label = "GPS Coordinates",
+                    value = String.format(Locale.US, "%.5f, %.5f", latLong[0], latLong[1])
+                )
+            )
+        } else {
+            exif.getAttribute(ExifInterface.TAG_GPS_LATITUDE)?.let {
+                tags.add(MetadataTag("GPS", "GPS Latitude", it))
+            }
+            exif.getAttribute(ExifInterface.TAG_GPS_LONGITUDE)?.let {
+                tags.add(MetadataTag("GPS", "GPS Longitude", it))
+            }
+        }
+
+        exif.getAttribute(ExifInterface.TAG_GPS_ALTITUDE)?.let {
+            tags.add(MetadataTag("GPS", "GPS Altitude", it))
+        }
+        exif.getAttribute(ExifInterface.TAG_GPS_DATESTAMP)?.let {
+            tags.add(MetadataTag("GPS", "GPS Datestamp", it))
+        }
+        exif.getAttribute(ExifInterface.TAG_GPS_TIMESTAMP)?.let {
+            tags.add(MetadataTag("GPS", "GPS Timestamp", it))
+        }
+
+        val cameraSpecs = listOf(
+            ExifInterface.TAG_MAKE to "Camera Make",
+            ExifInterface.TAG_MODEL to "Camera Model",
+            ExifInterface.TAG_LENS_MAKE to "Lens Make",
+            ExifInterface.TAG_LENS_MODEL to "Lens Model",
+            ExifInterface.TAG_BODY_SERIAL_NUMBER to "Body Serial",
+            ExifInterface.TAG_LENS_SERIAL_NUMBER to "Lens Serial",
+            ExifInterface.TAG_CAMERA_OWNER_NAME to "Owner Name"
+        )
+        cameraSpecs.forEach { (tag, label) ->
+            exif.getAttribute(tag)?.takeIf { it.isNotBlank() }?.let {
+                tags.add(MetadataTag("Camera", label, it.trim()))
+            }
+        }
+
+        val timestamps = listOf(
+            ExifInterface.TAG_DATETIME_ORIGINAL to "Original Timestamp",
+            ExifInterface.TAG_DATETIME_DIGITIZED to "Digitized Timestamp",
+            ExifInterface.TAG_DATETIME to "File Timestamp",
+            ExifInterface.TAG_OFFSET_TIME_ORIGINAL to "Timezone Offset"
+        )
+        timestamps.forEach { (tag, label) ->
+            exif.getAttribute(tag)?.takeIf { it.isNotBlank() }?.let {
+                tags.add(MetadataTag("Timestamp", label, it.trim()))
+            }
+        }
+
+        val softwareAndAuthor = listOf(
+            ExifInterface.TAG_SOFTWARE to "Software",
+            ExifInterface.TAG_ARTIST to "Artist",
+            ExifInterface.TAG_COPYRIGHT to "Copyright",
+            ExifInterface.TAG_IMAGE_DESCRIPTION to "Description",
+            ExifInterface.TAG_USER_COMMENT to "User Comment"
+        )
+        softwareAndAuthor.forEach { (tag, label) ->
+            exif.getAttribute(tag)?.takeIf { it.isNotBlank() }?.let {
+                tags.add(MetadataTag("Software / XMP", label, it.trim()))
+            }
+        }
+
+        exif.getAttributeBytes(ExifInterface.TAG_XMP)?.let { xmpBytes ->
+            if (xmpBytes.isNotEmpty()) {
+                tags.add(
+                    MetadataTag(
+                        category = "Software / XMP",
+                        label = "XMP Packet",
+                        value = "${xmpBytes.size} bytes embedded XML"
+                    )
+                )
+            }
+        }
+
+        exif.getAttributeBytes(ExifInterface.TAG_MAKER_NOTE)?.let { noteBytes ->
+            if (noteBytes.isNotEmpty()) {
+                tags.add(
+                    MetadataTag(
+                        category = "Camera",
+                        label = "MakerNote",
+                        value = "${noteBytes.size} bytes proprietary data"
+                    )
+                )
+            }
+        }
+
+        if (exif.hasThumbnail()) {
+            tags.add(
+                MetadataTag(
+                    category = "Thumbnail",
+                    label = "Embedded EXIF Thumbnail",
+                    value = "Removed"
+                )
+            )
+        }
+
+        return tags
+    }
+
+    private fun extractContainerMetadata(retriever: MediaMetadataRetriever): List<MetadataTag> {
+        val tags = mutableListOf<MetadataTag>()
+        val keys = listOf(
+            Triple(MediaMetadataRetriever.METADATA_KEY_LOCATION, "GPS", "Location Atom (©xyz)"),
+            Triple(MediaMetadataRetriever.METADATA_KEY_DATE, "Timestamp", "Creation Date"),
+            Triple(MediaMetadataRetriever.METADATA_KEY_WRITER, "Container Atoms", "Encoder / Writer"),
+            Triple(MediaMetadataRetriever.METADATA_KEY_AUTHOR, "Container Atoms", "Author"),
+            Triple(MediaMetadataRetriever.METADATA_KEY_ARTIST, "Container Atoms", "Artist"),
+            Triple(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST, "Container Atoms", "Album Artist"),
+            Triple(MediaMetadataRetriever.METADATA_KEY_ALBUM, "Container Atoms", "Album"),
+            Triple(MediaMetadataRetriever.METADATA_KEY_TITLE, "Container Atoms", "Title"),
+            Triple(MediaMetadataRetriever.METADATA_KEY_GENRE, "Container Atoms", "Genre")
+        )
+
+        keys.forEach { (key, category, label) ->
+            retriever.extractMetadata(key)?.takeIf { it.isNotBlank() }?.let { value ->
+                tags.add(MetadataTag(category, label, value.trim()))
+            }
+        }
+        return tags
+    }
+
+    private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> {
+                matrix.setRotate(180f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.setRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.setRotate(-90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(-90f)
+            else -> return bitmap
+        }
+
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    }
+
+    private fun resolveImageEncodeSpec(
+        mimeType: String,
+        extension: String
+    ): Triple<Bitmap.CompressFormat, String, String> {
+        val lowerMime = mimeType.lowercase(Locale.US)
+        val lowerExt = extension.lowercase(Locale.US)
+
+        return when {
+            lowerMime == "image/png" || lowerExt == "png" ->
+                Triple(Bitmap.CompressFormat.PNG, "png", "image/png")
+            lowerMime == "image/webp" || lowerExt == "webp" -> {
+                val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Bitmap.CompressFormat.WEBP_LOSSLESS
+                } else {
+                    @Suppress("DEPRECATION")
+                    Bitmap.CompressFormat.WEBP
+                }
+                Triple(format, "webp", "image/webp")
+            }
+            else -> Triple(Bitmap.CompressFormat.JPEG, "jpg", "image/jpeg")
+        }
+    }
+
+    private fun resolveMuxerOutputFormat(mimeType: String, extension: String): Int? {
+        val lowerMime = mimeType.lowercase(Locale.US)
+        val lowerExt = extension.lowercase(Locale.US)
+
+        return when {
+            lowerExt in UNSUPPORTED_CONTAINERS || lowerMime in UNSUPPORTED_MIMES -> null
+            lowerExt == "webm" || lowerMime == "video/webm" || lowerMime == "audio/webm" ->
+                MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM
+            lowerExt == "3gp" || lowerExt == "3gpp" || lowerMime == "video/3gpp" ->
+                MediaMuxer.OutputFormat.MUXER_OUTPUT_3GPP
+            lowerExt in setOf("mp4", "m4a", "m4v", "aac") ||
+                lowerMime in setOf("video/mp4", "audio/mp4", "audio/m4a", "audio/aac") ->
+                MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+            else -> null
+        }
+    }
+
+    private fun classifyMediaKind(mimeType: String, extension: String): MediaKind {
+        val lowerMime = mimeType.lowercase(Locale.US)
+        val lowerExt = extension.lowercase(Locale.US)
+
+        if (lowerExt in UNSUPPORTED_CONTAINERS || lowerMime in UNSUPPORTED_MIMES) {
+            return MediaKind.UNSUPPORTED
+        }
+
+        return when {
+            lowerMime.startsWith("image/") || lowerExt in setOf("jpg", "jpeg", "png", "webp", "heic", "heif") ->
+                MediaKind.IMAGE
+            lowerMime.startsWith("video/") || lowerExt in setOf("mp4", "m4v", "3gp", "3gpp", "webm") ->
+                MediaKind.VIDEO
+            lowerMime.startsWith("audio/") || lowerExt in setOf("m4a", "aac") ->
+                MediaKind.AUDIO
+            else -> MediaKind.UNSUPPORTED
+        }
+    }
+
+    private fun buildUnsupportedMessage(extension: String, mimeType: String): String {
+        val label = if (extension.isNotBlank()) ".${extension.lowercase(Locale.US)}" else mimeType
+        return "Container $label is not supported by Android's native MediaMuxer. Supported: JPEG, PNG, WebP, HEIC, MP4, M4A, 3GP, WebM."
+    }
+
+    private fun queryFileDetails(uri: Uri): Pair<String, Long> {
+        var name = "media_${System.currentTimeMillis()}"
+        var size = 0L
+
+        context.contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (nameIdx != -1) {
+                    cursor.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let { name = it }
+                }
+                if (sizeIdx != -1) {
+                    size = cursor.getLong(sizeIdx).coerceAtLeast(0L)
+                }
+            }
+        }
+        return name to size
+    }
+
+    private fun resolveMimeType(uri: Uri, fileName: String): String {
+        val resolverMime = context.contentResolver.getType(uri)
+        if (!resolverMime.isNullOrBlank() && resolverMime != "application/octet-stream") {
+            return resolverMime
+        }
+        val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            ?: "application/octet-stream"
+    }
+
+    private fun resolveExtension(fileName: String, mimeType: String): String {
+        val fromName = fileName.substringAfterLast('.', "").lowercase(Locale.US)
+        if (fromName.isNotBlank() && fromName != fileName.lowercase(Locale.US)) {
+            return fromName
+        }
+        return MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)?.lowercase(Locale.US)
+            ?: "bin"
+    }
+
+    private fun generateRandomFileName(extension: String): String {
+        val chars = ALPHANUMERIC_CHARS
+        val token = buildString(RANDOM_NAME_LENGTH) {
+            repeat(RANDOM_NAME_LENGTH) {
+                append(chars[secureRandom.nextInt(chars.length)])
+            }
+        }
+        return "$token.$extension"
+    }
+
+    private fun sanitizeFileName(rawName: String, extension: String): String {
+        val base = rawName
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .substringBeforeLast('.')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('_')
+            .ifBlank { "clean_media" }
+        return "$base.$extension"
+    }
+
+    private fun ensureUniqueFileName(
+        candidate: String,
+        extension: String,
+        usedNames: Set<String>
+    ): String {
+        if (!usedNames.contains(candidate.lowercase(Locale.US))) {
+            return candidate
+        }
+        val base = candidate.substringBeforeLast('.')
+        var counter = 2
+        while (true) {
+            val numbered = "${base}_$counter.$extension"
+            if (!usedNames.contains(numbered.lowercase(Locale.US))) {
+                return numbered
+            }
+            counter++
+        }
+    }
+
+    companion object {
+        private const val SHREDDED_DIR_NAME = "shredded"
+        private const val RANDOM_NAME_LENGTH = 8
+        private const val ALPHANUMERIC_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789"
+        private const val DEFAULT_BUFFER_SIZE = 1024 * 1024
+
+        private val UNSUPPORTED_CONTAINERS = setOf("mkv", "avi", "flv", "mov", "wmv", "ogg", "mp3", "wav", "flac")
+        private val UNSUPPORTED_MIMES = setOf(
+            "video/x-matroska",
+            "audio/x-matroska",
+            "video/x-msvideo",
+            "video/quicktime",
+            "audio/mpeg",
+            "audio/wav",
+            "audio/flac"
+        )
+    }
+}
