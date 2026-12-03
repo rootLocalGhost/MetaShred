@@ -44,12 +44,33 @@ jobs:
       - name: Decode Keystore from Secret
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "Error: KEYSTORE_BASE64 secret is not set!"
+            echo "::error::KEYSTORE_BASE64 secret is missing in Repository Secrets!"
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > app/release-keystore.jks
+          if [ -z "$STORE_PASSWORD" ]; then
+            echo "::error::STORE_PASSWORD secret is missing in Repository Secrets!"
+            exit 1
+          fi
+
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > app/release-keystore.jks
+          
+          FILE_SIZE=$(stat -c%s app/release-keystore.jks 2>/dev/null || echo "0")
+          echo "Decoded keystore file size: $FILE_SIZE bytes"
+
+          if [ "$FILE_SIZE" -eq 0 ]; then
+            echo "::error::Decoded keystore is empty! Check KEYSTORE_BASE64 in Repository Secrets."
+            exit 1
+          fi
+
+          echo "Validating keystore password..."
+          if ! keytool -list -keystore app/release-keystore.jks -storepass "$STORE_PASSWORD" > /dev/null 2>&1; then
+            echo "::error::STORE_PASSWORD does not match KEYSTORE_BASE64 or keystore is corrupted!"
+            exit 1
+          fi
+          echo "Keystore and password validated successfully."
 
       - name: Sign Release APK with apksigner
         env:
