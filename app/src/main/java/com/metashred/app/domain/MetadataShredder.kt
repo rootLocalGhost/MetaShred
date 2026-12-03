@@ -406,6 +406,7 @@ class MetadataShredder(private val context: Context) {
                     bufferInfo.offset = 0
                     bufferInfo.size = sampleSize
                     bufferInfo.presentationTimeUs = extractor.sampleTime
+                    @Suppress("WrongConstant")
                     bufferInfo.flags = extractor.sampleFlags
                     muxer.writeSampleData(targetTrackIndex, buffer, bufferInfo)
                 }

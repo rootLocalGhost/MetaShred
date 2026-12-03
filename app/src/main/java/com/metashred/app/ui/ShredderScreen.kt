@@ -150,7 +150,7 @@ fun ShredderScreen(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         AnimatedContent(
-            targetState = uiState::class,
+            targetState = uiState,
             transitionSpec = {
                 fadeIn(animationSpec = effectsSpec) togetherWith
                     fadeOut(animationSpec = effectsSpec)
@@ -159,8 +159,8 @@ fun ShredderScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-        ) { _ ->
-            when (uiState) {
+        ) { state ->
+            when (state) {
                 is ShredderUiState.Idle -> {
                     LandingContent(
                         onPickVisualMedia = {
@@ -176,14 +176,14 @@ fun ShredderScreen(
 
                 is ShredderUiState.Processing -> {
                     ProcessingContent(
-                        completed = uiState.completedCount,
-                        total = uiState.totalCount
+                        completed = state.completedCount,
+                        total = state.totalCount
                     )
                 }
 
                 is ShredderUiState.Review -> {
                     ReviewContent(
-                        state = uiState,
+                        state = state,
                         onToggleRandomize = onToggleRandomize,
                         onShareCleanMedia = onShareCleanMedia,
                         onSaveCopy = onSaveCopy,
