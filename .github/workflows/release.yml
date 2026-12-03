@@ -59,14 +59,14 @@ jobs:
         run: |
           APKSIGNER=$(find $ANDROID_HOME/build-tools -name apksigner | sort -V | tail -n 1)
           RAW_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          KEY_PASS_ARG="${KEY_PASSWORD:-$STORE_PASSWORD}"
+          export KEY_PASS_ARG="${KEY_PASSWORD:-$STORE_PASSWORD}"
 
           echo "Signing APK: $RAW_APK with alias: $KEY_ALIAS"
           $APKSIGNER sign \
             --ks app/release-keystore.jks \
             --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass pass:"$STORE_PASSWORD" \
-            --key-pass pass:"$KEY_PASS_ARG" \
+            --ks-pass env:STORE_PASSWORD \
+            --key-pass env:KEY_PASS_ARG \
             --out app/build/outputs/apk/release/MetaShred-signed-release.apk \
             "$RAW_APK"
 
