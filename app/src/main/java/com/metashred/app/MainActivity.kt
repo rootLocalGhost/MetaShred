@@ -16,6 +16,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metashred.app.ui.AnimatedSplashScreen
 import com.metashred.app.ui.ShredderScreen
+import com.metashred.app.ui.ShredderUiState
 import com.metashred.app.ui.ShredderViewModel
 import com.metashred.app.ui.theme.MetaShredTheme
 import com.metashred.app.util.RefreshRateUnlocker
@@ -30,16 +31,18 @@ class MainActivity : ComponentActivity() {
         RefreshRateUnlocker.unlockHighRefreshRate(window)
         super.onCreate(savedInstanceState)
 
+        val isShareIntent = intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE
+
         if (savedInstanceState == null) {
             handleIncomingIntent(intent)
         }
 
         setContent {
             MetaShredTheme {
-                var showSplash by remember { mutableStateOf(true) }
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                var showSplash by remember { mutableStateOf(!isShareIntent && uiState is ShredderUiState.Idle) }
 
-                if (showSplash) {
+                if (showSplash && uiState is ShredderUiState.Idle) {
                     AnimatedSplashScreen(
                         onSplashFinished = { showSplash = false }
                     )
