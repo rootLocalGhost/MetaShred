@@ -4,6 +4,12 @@
 *.aab
 *.dex
 
+# Keystores & Signing
+*.jks
+*.keystore
+*.p12
+release-keystore.jks
+
 # Files for the ART/Dalvik VM
 *.class
 
