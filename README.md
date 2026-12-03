@@ -22,6 +22,12 @@
 
 ---
 
+### 🔤 Google Sans Flex Typography
+- Custom `google_sans_flex_rounded.ttf` typography placed under `res/font/google_sans_flex_rounded.ttf`.
+- Applied across all Material 3 typography tokens while preserving original font weight specifications (`FontWeight.Normal`, `FontWeight.Medium`, `FontWeight.SemiBold`).
+
+---
+
 ### 🚀 Highest Performance Unlocked (Universal Vendor Bypass)
 Many Android OEMs (such as **Infinix / Transsion XOS / HiOS**, Xiaomi, Oppo, Vivo, and Samsung) enforce system-level frame rate governors that lock unlisted apps to **60Hz or 90Hz**, even on 120Hz or 144Hz displays.
 
@@ -54,6 +60,53 @@ MetaShred includes `RefreshRateUnlocker`, which directly interfaces with the `Wi
 # Build Release APK
 ./gradlew assembleRelease
 ```
+
+---
+
+## 🚀 GitHub Actions CI/CD Workflows
+
+The repository contains two separate workflow files under `.github/workflows/`:
+
+### 1. `test.yml` (CI & Automated Testing)
+- **Triggers**: On push to `main`/`master`, on pull requests, on tag pushes (`v*`), or manually (`workflow_dispatch`).
+- **Actions**:
+  - Runs unit tests (`./gradlew testDebugUnitTest`).
+  - Runs Android Lint (`./gradlew lintDebug`).
+  - Builds Debug APK (`./gradlew assembleDebug`) and uploads it as an artifact.
+
+### 2. `release.yml` (Automated Signed Release Publishing)
+- **Triggers**: Automatically on new tag push (e.g. `v1.0.0`, `v1.1.0`) or manually via `workflow_dispatch`.
+- **Actions**:
+  - Decodes base64 Android keystore from GitHub secrets.
+  - Builds signed Release APK & Android App Bundle (AAB).
+  - Automatically creates a GitHub Release with full release notes and attached binaries.
+  - Securely deletes temporary keystore files upon completion.
+
+---
+
+## 📋 What You Need To Do On Your Side (GitHub Repository Setup)
+
+The following GitHub Repository Secrets have already been configured or are required in your GitHub repository settings (**Settings > Secrets and variables > Actions**):
+
+| Secret Name | Description |
+| :--- | :--- |
+| `KEYSTORE_BASE64` | Base64-encoded representation of your release `.jks` or `.keystore` file. |
+| `KEY_ALIAS` | Alias name of your signing key inside the keystore. |
+| `KEY_PASSWORD` | Password for your signing key. |
+| `STORE_PASSWORD` | Password for your keystore file. |
+
+### How to Trigger a Release:
+1. **Automatic Tag Release**:
+   ```bash
+   git tag v1.0.0
+   git push origin v1.0.0
+   ```
+   This will automatically run `.github/workflows/release.yml`, build the signed APK & AAB, and publish a new GitHub Release.
+
+2. **Manual Release Run**:
+   - Go to your GitHub Repository -> **Actions** tab.
+   - Select **Build & Publish Signed Release** from the left sidebar.
+   - Click **Run workflow**, enter the version tag (e.g., `v1.0.0`), and hit **Run workflow**.
 
 ---
 
