@@ -8,18 +8,26 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.core.content.IntentCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.metashred.app.ui.AnimatedSplashScreen
 import com.metashred.app.ui.ShredderScreen
 import com.metashred.app.ui.ShredderViewModel
 import com.metashred.app.ui.theme.MetaShredTheme
+import com.metashred.app.util.RefreshRateUnlocker
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: ShredderViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         enableEdgeToEdge()
+        RefreshRateUnlocker.unlockHighRefreshRate(window)
         super.onCreate(savedInstanceState)
 
         if (savedInstanceState == null) {
@@ -28,22 +36,41 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MetaShredTheme {
+                var showSplash by remember { mutableStateOf(true) }
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-                ShredderScreen(
-                    uiState = uiState,
-                    onPickUris = { uris -> viewModel.ingestUris(uris) },
-                    onToggleRandomize = { viewModel.toggleRandomizeFilenames() },
-                    onShareCleanMedia = {
-                        viewModel.buildShareIntent(this)?.let { chooser ->
-                            startActivity(chooser)
-                        }
-                    },
-                    onSaveCopy = { viewModel.saveCopiesToMediaStore() },
-                    onConsumeSaveMessage = { viewModel.consumeSaveMessage() },
-                    onReset = { viewModel.clearAndReset() }
-                )
+                if (showSplash) {
+                    AnimatedSplashScreen(
+                        onSplashFinished = { showSplash = false }
+                    )
+                } else {
+                    ShredderScreen(
+                        uiState = uiState,
+                        onPickUris = { uris -> viewModel.ingestUris(uris) },
+                        onToggleRandomize = { viewModel.toggleRandomizeFilenames() },
+                        onShareCleanMedia = {
+                            viewModel.buildShareIntent(this)?.let { chooser ->
+                                startActivity(chooser)
+                            }
+                        },
+                        onSaveCopy = { viewModel.saveCopiesToMediaStore() },
+                        onConsumeSaveMessage = { viewModel.consumeSaveMessage() },
+                        onReset = { viewModel.clearAndReset() }
+                    )
+                }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        RefreshRateUnlocker.unlockHighRefreshRate(window)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            RefreshRateUnlocker.unlockHighRefreshRate(window)
         }
     }
 
