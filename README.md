@@ -67,7 +67,7 @@ The repository contains two separate workflow files under `.github/workflows/`:
 
 ### 2. `release.yml` (Automated Signed Release Publishing)
 - **Triggers**: Automatically on new tag push (e.g. `v1.0.0`, `v1.1.0`) or manually via `workflow_dispatch`.
-- **Actions**: Decodes base64 Android keystore from GitHub secrets, builds signed Release APK & Android App Bundle (AAB), and publishes a GitHub Release.
+- **Actions**: Builds the release APK with Gradle, decodes the base64 Android keystore from GitHub secrets, signs the APK using Android SDK's `apksigner`, verifies the signature, and publishes the signed APK (`MetaShred-signed-release.apk`) directly to GitHub Releases.
 
 ---
 
