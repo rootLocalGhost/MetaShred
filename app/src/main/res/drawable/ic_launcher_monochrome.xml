@@ -5,15 +5,15 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Upper intact media frame (even-odd cutouts for monochrome tinting) -->
+    <!-- Upper intact media frame -->
     <path
-        android:fillColor="#000000"
+        android:fillColor="@color/dynamic_icon_foreground"
         android:fillType="evenOdd"
         android:pathData="M36,30 L72,30 C75.3,30 78,32.7 78,36 L78,51.5 C71,54.5 63,53.5 54,50.5 C45,47.5 37,47 30,50.5 L30,36 C30,32.7 32.7,30 36,30 Z M41.5,36 A3.5,3.5 0 1,0 41.5,43 A3.5,3.5 0 1,0 41.5,36 Z" />
 
     <!-- Shredder wave -->
     <path
-        android:strokeColor="#000000"
+        android:strokeColor="@color/dynamic_icon_foreground"
         android:strokeWidth="3.2"
         android:strokeLineCap="round"
         android:fillColor="@android:color/transparent"
@@ -21,12 +21,12 @@
 
     <!-- Shredded clean strips -->
     <path
-        android:fillColor="#000000"
+        android:fillColor="@color/dynamic_icon_foreground"
         android:pathData="M33,62 L39,62 C40.1,62 41,62.9 41,64 L41,76 C41,77.1 40.1,78 39,78 L33,78 C31.9,78 31,77.1 31,76 L31,64 C31,62.9 31.9,62 33,62 Z" />
     <path
-        android:fillColor="#000000"
+        android:fillColor="@color/dynamic_icon_foreground"
         android:pathData="M51,63 L57,63 C58.1,63 59,63.9 59,65 L59,76 C59,77.1 58.1,78 57,78 L51,78 C49.9,78 49,77.1 49,76 L49,65 C49,63.9 49.9,63 51,63 Z" />
     <path
-        android:fillColor="#000000"
+        android:fillColor="@color/dynamic_icon_foreground"
         android:pathData="M69,61.5 L75,61.5 C76.1,61.5 77,62.4 77,63.5 L77,76 C77,77.1 76.1,78 75,78 L69,78 C67.9,78 67,77.1 67,76 L67,63.5 C67,62.4 67.9,61.5 69,61.5 Z" />
 </vector>

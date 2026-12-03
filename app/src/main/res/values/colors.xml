@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="dynamic_icon_background">#DCE5DF</color>
+    <color name="dynamic_icon_foreground">#1B3B2B</color>
+    <color name="dynamic_icon_accent">#3A6B52</color>
+</resources>
