@@ -57,37 +57,5 @@ MetaShred includes `RefreshRateUnlocker`, which directly interfaces with the `Wi
 
 ---
 
-## 🚀 GitHub Actions CI/CD Workflows
-
-The repository contains two separate workflow files under `.github/workflows/`:
-
-### 1. `test.yml` (CI & Automated Testing)
-- **Triggers**: On push to `main`/`master`, on pull requests, on tag pushes (`v*`), or manually (`workflow_dispatch`).
-- **Actions**: Runs unit tests (`./gradlew testDebugUnitTest`), Android Lint (`./gradlew lintDebug`), and builds Debug APK (`./gradlew assembleDebug`).
-
-### 2. `release.yml` (Automated Signed Release Publishing)
-- **Triggers**: Automatically on new tag push (e.g. `v1.0.0`, `v1.1.0`) or manually via `workflow_dispatch`.
-- **Actions**: Decodes base64 Android keystore from GitHub secrets, builds signed Release APK & Android App Bundle (AAB), and publishes a GitHub Release.
-
----
-
-## 📋 Keystore & GitHub Secrets Setup
-
-Ensure the following 4 secrets are set in your GitHub repository (**Settings > Secrets and variables > Actions**):
-
-| Secret Name | Description | Example / Command to generate |
-| :--- | :--- | :--- |
-| `KEYSTORE_BASE64` | Base64-encoded binary content of your release `.jks` file | `base64 -w 0 release.keystore` (Linux/macOS) or `[Convert]::ToBase64String([IO.File]::ReadAllBytes("release.keystore"))` (PowerShell) |
-| `KEY_ALIAS` | Alias name of the key entry in your keystore | `my-release-key` |
-| `KEY_PASSWORD` | Password for the key entry | `yourKeyPassword` |
-| `STORE_PASSWORD` | Password for the keystore file | `yourStorePassword` |
-
-> 💡 **Troubleshooting Keystore Errors**:
-> If a build fails with `keystore password was incorrect`, verify:
-> 1. `KEYSTORE_BASE64` was encoded cleanly without extra line wraps.
-> 2. `STORE_PASSWORD` matches the keystore password, and `KEY_PASSWORD` matches the alias entry password.
-
----
-
 ## 📄 License
 Released under the PolyForm Noncommercial License 1.0.0 License. See the [LICENSE](./LICENSE) file for full details.
