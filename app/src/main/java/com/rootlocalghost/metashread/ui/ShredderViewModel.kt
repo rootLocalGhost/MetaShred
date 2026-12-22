@@ -1,4 +1,4 @@
-package com.metashred.app.ui
+package com.rootlocalghost.metashread.ui
 
 import android.app.Application
 import android.content.ClipData
@@ -12,9 +12,9 @@ import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.metashred.app.domain.MediaKind
-import com.metashred.app.domain.MetadataShredder
-import com.metashred.app.domain.ShreddedItemResult
+import com.rootlocalghost.metashread.domain.MediaKind
+import com.rootlocalghost.metashread.domain.MetadataShredder
+import com.rootlocalghost.metashread.domain.ShreddedItemResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

@@ -1,4 +1,4 @@
-package com.metashred.app.ui.theme
+package com.rootlocalghost.metashread.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -57,10 +57,6 @@ private val FallbackDarkColorScheme = darkColorScheme(
     onSecondary = Color(0xFF1F352B),
     secondaryContainer = Color(0xFF354B40),
     onSecondaryContainer = Color(0xFFCFE9DA),
-    tertiary = Color(0xFFA6CCE0),
-    onTertiary = Color(0xFF083545),
-    tertiaryContainer = Color(0xFF254B5C),
-    onTertiaryContainer = Color(0xFFC2E8FD),
     background = Color(0xFF0F1512),
     onBackground = Color(0xFFDFE4E0),
     surface = Color(0xFF0F1512),

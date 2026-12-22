@@ -1,4 +1,4 @@
-package com.metashred.app.ui.theme
+package com.rootlocalghost.metashread.ui.theme
 
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Typography
@@ -7,7 +7,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.metashred.app.R
+import com.rootlocalghost.metashread.R
 
 val GoogleSansFlex = FontFamily(
     Font(R.font.google_sans_flex_rounded)

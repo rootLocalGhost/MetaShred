@@ -1,4 +1,4 @@
-package com.metashred.app
+package com.rootlocalghost.metashread
 
 import android.content.Intent
 import android.net.Uri
@@ -14,12 +14,12 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.IntentCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.metashred.app.ui.AnimatedSplashScreen
-import com.metashred.app.ui.ShredderScreen
-import com.metashred.app.ui.ShredderUiState
-import com.metashred.app.ui.ShredderViewModel
-import com.metashred.app.ui.theme.MetaShredTheme
-import com.metashred.app.util.RefreshRateUnlocker
+import com.rootlocalghost.metashread.ui.AnimatedSplashScreen
+import com.rootlocalghost.metashread.ui.ShredderScreen
+import com.rootlocalghost.metashread.ui.ShredderUiState
+import com.rootlocalghost.metashread.ui.ShredderViewModel
+import com.rootlocalghost.metashread.ui.theme.MetaShredTheme
+import com.rootlocalghost.metashread.util.RefreshRateUnlocker
 
 class MainActivity : ComponentActivity() {
 

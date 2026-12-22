@@ -1,4 +1,4 @@
-package com.metashred.app.domain
+package com.rootlocalghost.metashread.domain
 
 import android.content.Context
 import android.graphics.Bitmap
