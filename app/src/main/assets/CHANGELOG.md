@@ -29,6 +29,7 @@ All notable changes to MetaShred are listed in this file.
 
 ### Fixed
 - Capped `MediaMuxer` sample buffer allocation to 16 MiB to prevent memory exhaustion on malformed media.
+- Added in-place MP4/MOV/M4A/3GP `meta`, `udta`, and `uuid` box wiping to remove `com.android.version`, `com.android.manufacturer`, `com.android.model`, and `com.android.capture.fps` tags.
 - Added image bounds decoding and `inSampleSize` downsampling to prevent crashes on oversized images.
 - Added canonical path validation before writing or renaming output files.
 - Fixed `RefreshRateUnlocker` to keep the current display resolution when selecting high refresh rate modes.
