@@ -1,11 +1,7 @@
-package com.rootlocalghost.metashread.ui
+package com.rootlocalghost.metashred.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -37,14 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.rootlocalghost.metashread.R
+import com.rootlocalghost.metashred.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -55,53 +47,47 @@ fun AnimatedSplashScreen(
 ) {
     var isVisible by remember { mutableStateOf(true) }
 
-    val iconScale = remember { Animatable(0.75f) }
+    val iconScale = remember { Animatable(0.72f) }
     val contentAlpha = remember { Animatable(0f) }
+    val spatialSpring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val effectsSpring = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
 
     LaunchedEffect(Unit) {
-        // Fast, responsive entrance spring (< 200ms)
         launch {
             iconScale.animateTo(
                 targetValue = 1.0f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMedium
-                )
+                animationSpec = spatialSpring
             )
         }
         launch {
             contentAlpha.animateTo(
                 targetValue = 1.0f,
-                animationSpec = tween(180, easing = FastOutSlowInEasing)
+                animationSpec = effectsSpring
             )
         }
-
-        // Brief hold for visual polish (~100ms)
-        delay(100)
-
-        // Snappy exit transition (~120ms)
+        delay(220)
         isVisible = false
-        delay(120)
+        delay(160)
         onSplashFinished()
     }
 
     AnimatedVisibility(
         visible = isVisible,
-        enter = fadeIn(animationSpec = tween(150)) + scaleIn(initialScale = 0.95f),
-        exit = fadeOut(animationSpec = tween(150)) + scaleOut(targetScale = 1.05f)
+        enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
+            scaleIn(
+                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                initialScale = 0.96f
+            ),
+        exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+            scaleOut(
+                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                targetScale = 1.04f
+            )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.surfaceContainerLowest,
-                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        )
-                    )
-                )
+                .background(MaterialTheme.colorScheme.background)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -117,49 +103,35 @@ fun AnimatedSplashScreen(
                     .padding(32.dp)
                     .alpha(contentAlpha.value)
             ) {
-                // Central Dynamic Icon Card
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(128.dp)
-                        .shadow(
-                            elevation = 12.dp,
-                            shape = RoundedCornerShape(32.dp),
-                            clip = false
-                        )
+                        .size(120.dp)
+                        .scale(iconScale.value)
                         .clip(RoundedCornerShape(32.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .background(MaterialTheme.colorScheme.primary)
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_launcher_monochrome),
                         contentDescription = stringResource(id = R.string.app_name),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier
-                            .size(80.dp)
-                            .scale(iconScale.value)
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(84.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(24.dp))
 
-                // Brand Title
                 Text(
                     text = stringResource(id = R.string.app_name),
-                    style = MaterialTheme.typography.displayMediumEmphasized.copy(
-                        fontSize = 36.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface
+                    style = MaterialTheme.typography.displayMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onBackground
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
-                // Subtitle
                 Text(
-                    text = "Zero-Knowledge EXIF & Metadata Shredder",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Medium
-                    ),
+                    text = "Local Metadata Shredder",
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

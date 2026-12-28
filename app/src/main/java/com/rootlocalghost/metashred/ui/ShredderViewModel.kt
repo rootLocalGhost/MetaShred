@@ -1,4 +1,4 @@
-package com.rootlocalghost.metashread.ui
+package com.rootlocalghost.metashred.ui
 
 import android.app.Application
 import android.content.ClipData
@@ -12,9 +12,15 @@ import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.rootlocalghost.metashread.domain.MediaKind
-import com.rootlocalghost.metashread.domain.MetadataShredder
-import com.rootlocalghost.metashread.domain.ShreddedItemResult
+import com.rootlocalghost.metashred.data.AppPreferencesRepository
+import com.rootlocalghost.metashred.data.AppPreferencesState
+import com.rootlocalghost.metashred.data.FontChoice
+import com.rootlocalghost.metashred.data.ThemeMode
+import com.rootlocalghost.metashred.domain.ChangelogParser
+import com.rootlocalghost.metashred.domain.ChangelogRelease
+import com.rootlocalghost.metashred.domain.MediaKind
+import com.rootlocalghost.metashred.domain.MetadataShredder
+import com.rootlocalghost.metashred.domain.ShreddedItemResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +28,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.FileInputStream
 
 sealed interface ShredderUiState {
@@ -49,9 +57,44 @@ sealed interface ShredderUiState {
 class ShredderViewModel(application: Application) : AndroidViewModel(application) {
 
     private val shredder = MetadataShredder(application.applicationContext)
+    private val preferencesRepository = AppPreferencesRepository(application.applicationContext)
 
     private val _uiState = MutableStateFlow<ShredderUiState>(ShredderUiState.Idle)
     val uiState: StateFlow<ShredderUiState> = _uiState.asStateFlow()
+
+    val preferences: StateFlow<AppPreferencesState> = preferencesRepository.state
+
+    private val _changelog = MutableStateFlow<List<ChangelogRelease>>(emptyList())
+    val changelog: StateFlow<List<ChangelogRelease>> = _changelog.asStateFlow()
+
+    init {
+        // Remove leftover cache files from previous process kills.
+        viewModelScope.launch(Dispatchers.IO) {
+            shredder.purgeShreddedCache()
+            loadChangelog()
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        preferencesRepository.setThemeMode(mode)
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        preferencesRepository.setDynamicColor(enabled)
+    }
+
+    fun setFontChoice(choice: FontChoice) {
+        preferencesRepository.setFontChoice(choice)
+    }
+
+    private fun loadChangelog() {
+        val releases = runCatching {
+            getApplication<Application>().assets.open("CHANGELOG.md").bufferedReader().use { reader ->
+                ChangelogParser.parse(reader.readText())
+            }
+        }.getOrDefault(emptyList())
+        _changelog.value = releases
+    }
 
     fun ingestUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -184,7 +227,15 @@ class ShredderViewModel(application: Application) : AndroidViewModel(application
                             }
                             uri to "${Environment.DIRECTORY_MOVIES}/MetaShred"
                         }
-                        MediaKind.AUDIO, MediaKind.UNSUPPORTED -> {
+                        MediaKind.AUDIO -> {
+                            val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                            } else {
+                                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                            }
+                            uri to "${Environment.DIRECTORY_MUSIC}/MetaShred"
+                        }
+                        MediaKind.UNSUPPORTED -> {
                             val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                                 MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
                             } else {
@@ -206,11 +257,13 @@ class ShredderViewModel(application: Application) : AndroidViewModel(application
                     val insertedUri = runCatching { resolver.insert(collectionUri, values) }.getOrNull()
                     if (insertedUri != null) {
                         val copied = runCatching {
-                            resolver.openOutputStream(insertedUri)?.use { out ->
-                                FileInputStream(file).use { input ->
-                                    input.copyTo(out)
+                            resolver.openOutputStream(insertedUri)?.use { rawOut ->
+                                BufferedOutputStream(rawOut, 64 * 1024).use { out ->
+                                    BufferedInputStream(FileInputStream(file), 64 * 1024).use { input ->
+                                        input.copyTo(out)
+                                    }
                                 }
-                            }
+                            } ?: return@runCatching false
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                                 val doneValues = ContentValues().apply {
                                     put(MediaStore.MediaColumns.IS_PENDING, 0)
