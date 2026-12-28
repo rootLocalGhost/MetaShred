@@ -1,68 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="MetaShred logo">
   <defs>
-    <linearGradient id="canvasGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#151C10"/>
-      <stop offset="100%" stop-color="#0D110A"/>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#151C10" />
+      <stop offset="100%" stop-color="#0D110A" />
     </linearGradient>
-    <linearGradient id="limeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#D2FF66"/>
-      <stop offset="55%" stop-color="#C3FF38"/>
-      <stop offset="100%" stop-color="#A3E018"/>
+    <linearGradient id="shieldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#D2FF66" />
+      <stop offset="55%" stop-color="#C3FF38" />
+      <stop offset="100%" stop-color="#A3E018" />
     </linearGradient>
-    <linearGradient id="scanGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#C3FF38" stop-opacity="0"/>
-      <stop offset="50%" stop-color="#C3FF38" stop-opacity="0.28"/>
-      <stop offset="100%" stop-color="#C3FF38" stop-opacity="0"/>
-    </linearGradient>
-    <clipPath id="shieldClip">
-      <path d="M256 76 C318 76 382 100 392 106 C392 246 354 366 256 432 C158 366 120 246 120 106 C130 100 194 76 256 76 Z"/>
-    </clipPath>
-    <style>
-      .pulse {
-        transform-origin: 256px 256px;
-        animation: ringPulse 3.6s ease-in-out infinite;
-      }
-      .shred-a { animation: sliceShiftA 2.8s ease-in-out infinite; }
-      .shred-b { animation: sliceShiftB 2.8s ease-in-out infinite; }
-      @keyframes ringPulse {
-        0%, 100% { transform: scale(0.96); opacity: 0.22; }
-        50% { transform: scale(1.04); opacity: 0.42; }
-      }
-      @keyframes sliceShiftA {
-        0%, 100% { transform: translateX(0px); }
-        50% { transform: translateX(-6px); }
-      }
-      @keyframes sliceShiftB {
-        0%, 100% { transform: translateX(0px); }
-        50% { transform: translateX(6px); }
-      }
-    </style>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
   </defs>
-
-  <!-- Deep olive rounded canvas -->
-  <rect width="512" height="512" rx="120" fill="url(#canvasGrad)"/>
-  <rect x="10" y="10" width="492" height="492" rx="110" fill="none" stroke="#2C3B22" stroke-width="2"/>
-
-  <!-- Subtle pulsing lime halo -->
-  <circle class="pulse" cx="256" cy="256" r="184" fill="none" stroke="#C3FF38" stroke-width="2"/>
-
-  <!-- Primary geometric shield -->
-  <path d="M256 76 C318 76 382 100 392 106 C392 246 354 366 256 432 C158 366 120 246 120 106 C130 100 194 76 256 76 Z"
-        fill="url(#limeGrad)"/>
-
-  <!-- Animated scan sweep clipped to shield -->
-  <g clip-path="url(#shieldClip)">
-    <rect x="110" y="60" width="292" height="84" fill="url(#scanGrad)">
-      <animate attributeName="y" values="-60;440;-60" dur="3.8s" repeatCount="indefinite"/>
-    </rect>
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <g filter="url(#shadow)">
+    <path d="M256 64 C320 64 400 96 400 96 C400 240 360 380 256 448 C152 380 112 240 112 96 C112 96 192 64 256 64 Z" fill="url(#shieldGrad)" />
   </g>
-
-  <!-- Clean geometric shredder bars cutting metadata away -->
-  <g fill="#0D110A">
-    <rect class="shred-a" x="192" y="176" width="128" height="24" rx="12"/>
-    <rect class="shred-b" x="210" y="218" width="92" height="24" rx="12"/>
-    <rect class="shred-a" x="192" y="260" width="128" height="24" rx="12"/>
-    <!-- Vertical shred gap -->
-    <polygon points="244,306 268,306 262,366 250,366" opacity="0.92"/>
-  </g>
+  <path d="M220 144 L160 272 H240 L230 368 L320 224 H240 L250 144 Z" fill="#0D110A" />
 </svg>
