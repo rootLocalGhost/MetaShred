@@ -297,6 +297,187 @@ object BinaryMetadataStrippers {
         return StripResult(removedCount = labels.size, removedLabels = labels.distinct())
     }
 
+    /**
+     * Scans and wipes MP4 / QuickTime metadata boxes (`meta`, `udta`, `uuid`) in place
+     * by overwriting their payload with zeros and changing the box type to `free`.
+     *
+     * Preserves exact file size and byte offsets so `stco` / `co64` tables stay valid.
+     * Removes `com.android.version`, `com.android.manufacturer`, `com.android.model`,
+     * `com.android.capture.fps`, GPS atoms (`©xyz`), and XMP `uuid` boxes.
+     */
+    fun stripMp4MetadataAtomsInPlace(file: File): StripResult {
+        if (!file.exists() || file.length() < 8L) {
+            return StripResult(0, emptyList())
+        }
+
+        val labels = mutableListOf<String>()
+        RandomAccessFile(file, "rw").use { raf ->
+            walkAndWipeMp4Boxes(raf, 0L, raf.length(), labels)
+        }
+        return StripResult(removedCount = labels.size, removedLabels = labels.distinct())
+    }
+
+    /**
+     * Reads known Android / QuickTime metadata keys from an MP4 stream without modifying it.
+     */
+    fun scanMp4MetadataKeys(file: File): List<String> {
+        if (!file.exists() || file.length() < 8L) return emptyList()
+        val found = mutableListOf<String>()
+        RandomAccessFile(file, "r").use { raf ->
+            walkAndScanMp4Boxes(raf, 0L, raf.length(), found)
+        }
+        return found.distinct()
+    }
+
+    private fun walkAndScanMp4Boxes(
+        raf: RandomAccessFile,
+        start: Long,
+        end: Long,
+        found: MutableList<String>
+    ) {
+        var offset = start
+        val header = ByteArray(8)
+        while (offset + 8L <= end) {
+            raf.seek(offset)
+            if (readFullyRaf(raf, header) < 8) break
+
+            val size32 = ByteBuffer.wrap(header, 0, 4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
+            val type = String(header, 4, 4, Charsets.ISO_8859_1)
+            val (boxSize, headerSize) = resolveMp4BoxSize(raf, offset, end, size32) ?: break
+            val payloadStart = offset + headerSize
+            val boxEnd = offset + boxSize
+
+            when (type) {
+                "moov" -> walkAndScanMp4Boxes(raf, payloadStart, boxEnd, found)
+                "meta", "udta", "uuid" -> {
+                    val payloadLen = (boxEnd - payloadStart).coerceAtLeast(0L)
+                    if (payloadLen in 1L..MAX_META_SCAN_BYTES) {
+                        val payload = ByteArray(payloadLen.toInt())
+                        raf.seek(payloadStart)
+                        if (readFullyRaf(raf, payload) == payload.size) {
+                            extractKnownKeys(payload, type, found)
+                        }
+                    }
+                }
+            }
+            offset = boxEnd
+        }
+    }
+
+    private fun walkAndWipeMp4Boxes(
+        raf: RandomAccessFile,
+        start: Long,
+        end: Long,
+        labels: MutableList<String>
+    ) {
+        var offset = start
+        val header = ByteArray(8)
+        while (offset + 8L <= end) {
+            raf.seek(offset)
+            if (readFullyRaf(raf, header) < 8) break
+
+            val size32 = ByteBuffer.wrap(header, 0, 4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
+            val type = String(header, 4, 4, Charsets.ISO_8859_1)
+            val (boxSize, headerSize) = resolveMp4BoxSize(raf, offset, end, size32) ?: break
+            val payloadStart = offset + headerSize
+            val boxEnd = offset + boxSize
+
+            when (type) {
+                "moov" -> walkAndWipeMp4Boxes(raf, payloadStart, boxEnd, labels)
+                "meta", "udta", "uuid" -> {
+                    val payloadLen = (boxEnd - payloadStart).coerceAtLeast(0L)
+                    if (payloadLen in 1L..MAX_META_SCAN_BYTES) {
+                        val payload = ByteArray(payloadLen.toInt())
+                        raf.seek(payloadStart)
+                        if (readFullyRaf(raf, payload) == payload.size) {
+                            extractKnownKeys(payload, type, labels)
+                        }
+                    } else {
+                        labels.add("MP4 Box ($type)")
+                    }
+                    // Overwrite box type with "free" and zero the payload in place.
+                    raf.seek(offset + 4L)
+                    raf.write(FREE_BOX_TYPE)
+                    zeroRange(raf, payloadStart, boxEnd)
+                }
+            }
+            offset = boxEnd
+        }
+    }
+
+    private fun extractKnownKeys(payload: ByteArray, boxType: String, out: MutableList<String>) {
+        val text = String(payload, Charsets.ISO_8859_1)
+        var matchedAny = false
+        for (key in KNOWN_ANDROID_MP4_KEYS) {
+            if (text.contains(key)) {
+                out.add(key)
+                matchedAny = true
+            }
+        }
+        if (!matchedAny) {
+            when (boxType) {
+                "meta" -> out.add("MP4 Metadata Box (meta)")
+                "udta" -> out.add("MP4 User Data Box (udta)")
+                "uuid" -> out.add("MP4 UUID / XMP Box")
+            }
+        }
+    }
+
+    private fun resolveMp4BoxSize(
+        raf: RandomAccessFile,
+        offset: Long,
+        end: Long,
+        size32: Long
+    ): Pair<Long, Long>? {
+        return when {
+            size32 == 0L -> (end - offset) to 8L
+            size32 == 1L -> {
+                if (offset + 16L > end) return null
+                val ext = ByteArray(8)
+                raf.seek(offset + 8L)
+                if (readFullyRaf(raf, ext) < 8) return null
+                val size64 = ByteBuffer.wrap(ext).order(ByteOrder.BIG_ENDIAN).long
+                if (size64 < 16L || offset + size64 > end) null else size64 to 16L
+            }
+            size32 < 8L || offset + size32 > end -> null
+            else -> size32 to 8L
+        }
+    }
+
+    private fun zeroRange(raf: RandomAccessFile, start: Long, end: Long) {
+        val zeros = ByteArray(8192)
+        var pos = start
+        raf.seek(pos)
+        while (pos < end) {
+            val chunk = minOf((end - pos), zeros.size.toLong()).toInt()
+            raf.write(zeros, 0, chunk)
+            pos += chunk
+        }
+    }
+
+    private fun readFullyRaf(raf: RandomAccessFile, buffer: ByteArray): Int {
+        var total = 0
+        while (total < buffer.size) {
+            val read = raf.read(buffer, total, buffer.size - total)
+            if (read == -1) break
+            total += read
+        }
+        return total
+    }
+
+    private const val MAX_META_SCAN_BYTES = 4L * 1024L * 1024L
+    private val FREE_BOX_TYPE = "free".toByteArray(Charsets.ISO_8859_1)
+    private val KNOWN_ANDROID_MP4_KEYS = listOf(
+        "com.android.version",
+        "com.android.manufacturer",
+        "com.android.model",
+        "com.android.capture.fps",
+        "com.apple.quicktime.make",
+        "com.apple.quicktime.model",
+        "com.apple.quicktime.software",
+        "com.apple.quicktime.location.ISO6709"
+    )
+
     private fun readSynchsafeInt(bytes: ByteArray, offset: Int): Int {
         return ((bytes[offset].toInt() and 0x7F) shl 21) or
             ((bytes[offset + 1].toInt() and 0x7F) shl 14) or

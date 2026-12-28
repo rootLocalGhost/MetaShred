@@ -469,6 +469,22 @@ class MetadataShredder(private val context: Context) {
             )
         }
 
+        // Capture Android / QuickTime custom metadata keys (for example, com.android.*) from the source stream.
+        val sourceCustomKeys = runCatching {
+            val tmpCopy = File.createTempFile("scan_", ".$extension", shreddedDir)
+            try {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(tmpCopy).use { out -> input.copyTo(out) }
+                }
+                BinaryMetadataStrippers.scanMp4MetadataKeys(tmpCopy)
+            } finally {
+                tmpCopy.delete()
+            }
+        }.getOrDefault(emptyList())
+        sourceCustomKeys.forEach { key ->
+            wipedTags.add(MetadataTag("Container Atoms", key, "Removed"))
+        }
+
         val outFile = resolveSafeOutputFile(shreddedDir, targetName)
             ?: return ShreddedItemResult(
                 sourceUri = uri,
@@ -562,6 +578,21 @@ class MetadataShredder(private val context: Context) {
         } finally {
             runCatching { muxer?.release() }.getOrNull()
             runCatching { extractor.release() }.getOrNull()
+        }
+
+        // Second-pass in-place wipe for MP4/MOV/M4A/3GP `meta`, `udta`, and `uuid` boxes.
+        if (muxerFormat == MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4 ||
+            muxerFormat == MediaMuxer.OutputFormat.MUXER_OUTPUT_3GPP
+        ) {
+            val secondPass = runCatching {
+                BinaryMetadataStrippers.stripMp4MetadataAtomsInPlace(outFile)
+            }.getOrNull()
+            val existingLabels = wipedTags.map { it.label }.toSet()
+            secondPass?.removedLabels
+                ?.filter { it !in existingLabels }
+                ?.forEach { label ->
+                    wipedTags.add(MetadataTag("Container Atoms", label, "Removed"))
+                }
         }
 
         return ShreddedItemResult(
