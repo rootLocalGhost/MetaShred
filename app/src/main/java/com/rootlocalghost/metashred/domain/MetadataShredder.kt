@@ -1,4 +1,4 @@
-package com.rootlocalghost.metashread.domain
+package com.rootlocalghost.metashred.domain
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -15,7 +15,10 @@ import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -73,6 +76,7 @@ class MetadataShredder(private val context: Context) {
         val usedNames = mutableSetOf<String>()
 
         uris.forEachIndexed { index, uri ->
+            currentCoroutineContext().ensureActive()
             val result = shredSingle(uri, randomizeFilenames, usedNames)
             results.add(result)
             onProgress(index + 1)
@@ -108,7 +112,7 @@ class MetadataShredder(private val context: Context) {
                 return@map item
             }
 
-            val targetFile = File(dir, desiredName)
+            val targetFile = resolveSafeOutputFile(dir, desiredName) ?: return@map item
             val renamed = if (targetFile.exists()) {
                 currentFile
             } else if (currentFile.renameTo(targetFile)) {
@@ -213,8 +217,22 @@ class MetadataShredder(private val context: Context) {
         }
 
         val decodedBitmap = try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { input ->
-                BitmapFactory.decodeStream(input)
+                BitmapFactory.decodeStream(input, null, bounds)
+            }
+            val sampleSize = calculateInSampleSize(
+                width = bounds.outWidth,
+                height = bounds.outHeight,
+                maxDimension = MAX_IMAGE_DIMENSION,
+                maxPixels = MAX_IMAGE_PIXELS
+            )
+            val decodeOptions = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, decodeOptions)
             }
         } catch (e: Exception) {
             return ShreddedItemResult(
@@ -229,7 +247,7 @@ class MetadataShredder(private val context: Context) {
                 shreddedSizeBytes = 0L,
                 wipedTags = wipedTags,
                 isSupported = false,
-                errorMessage = "Could not decode image: ${e.localizedMessage ?: "corrupted stream"}"
+                errorMessage = "Cannot decode image: ${e.localizedMessage ?: "corrupted stream"}"
             )
         }
 
@@ -267,9 +285,23 @@ class MetadataShredder(private val context: Context) {
             "${targetName.substringBeforeLast('.')}.$finalExt"
         }
 
-        val outFile = File(shreddedDir, finalTargetName)
+        val outFile = resolveSafeOutputFile(shreddedDir, finalTargetName)
+            ?: return ShreddedItemResult(
+                sourceUri = uri,
+                originalFileName = originalName,
+                randomizedFileName = finalRandomName,
+                extension = finalExt,
+                mimeType = finalMime,
+                mediaKind = MediaKind.IMAGE,
+                shreddedFile = null,
+                originalSizeBytes = originalSizeBytes,
+                shreddedSizeBytes = 0L,
+                wipedTags = wipedTags,
+                isSupported = false,
+                errorMessage = "Output path validation failed."
+            )
         try {
-            FileOutputStream(outFile).use { fos ->
+            BufferedOutputStream(FileOutputStream(outFile), IO_BUFFER_BYTES).use { fos ->
                 val quality = if (compressFormat == Bitmap.CompressFormat.PNG) 100 else 96
                 val success = orientedBitmap.compress(compressFormat, quality, fos)
                 if (!success) {
@@ -355,7 +387,21 @@ class MetadataShredder(private val context: Context) {
             )
         }
 
-        val outFile = File(shreddedDir, targetName)
+        val outFile = resolveSafeOutputFile(shreddedDir, targetName)
+            ?: return ShreddedItemResult(
+                sourceUri = uri,
+                originalFileName = originalName,
+                randomizedFileName = randomName,
+                extension = extension,
+                mimeType = mimeType,
+                mediaKind = mediaKind,
+                shreddedFile = null,
+                originalSizeBytes = originalSizeBytes,
+                shreddedSizeBytes = 0L,
+                wipedTags = wipedTags,
+                isSupported = false,
+                errorMessage = "Output path validation failed."
+            )
         val extractor = MediaExtractor()
         var muxer: MediaMuxer? = null
 
@@ -379,7 +425,7 @@ class MetadataShredder(private val context: Context) {
                     extractor.selectTrack(i)
                     if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
                         val trackMax = format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
-                        if (trackMax > maxBufferSize) {
+                        if (trackMax in 1..MAX_MUXER_BUFFER_BYTES && trackMax > maxBufferSize) {
                             maxBufferSize = trackMax
                         }
                     }
@@ -646,24 +692,8 @@ class MetadataShredder(private val context: Context) {
         }
     }
 
-    private fun classifyMediaKind(mimeType: String, extension: String): MediaKind {
-        val lowerMime = mimeType.lowercase(Locale.US)
-        val lowerExt = extension.lowercase(Locale.US)
-
-        if (lowerExt in UNSUPPORTED_CONTAINERS || lowerMime in UNSUPPORTED_MIMES) {
-            return MediaKind.UNSUPPORTED
-        }
-
-        return when {
-            lowerMime.startsWith("image/") || lowerExt in setOf("jpg", "jpeg", "png", "webp", "heic", "heif") ->
-                MediaKind.IMAGE
-            lowerMime.startsWith("video/") || lowerExt in setOf("mp4", "m4v", "3gp", "3gpp", "webm") ->
-                MediaKind.VIDEO
-            lowerMime.startsWith("audio/") || lowerExt in setOf("m4a", "aac") ->
-                MediaKind.AUDIO
-            else -> MediaKind.UNSUPPORTED
-        }
-    }
+    private fun classifyMediaKind(mimeType: String, extension: String): MediaKind =
+        classifyMediaKindStatic(mimeType, extension)
 
     private fun buildUnsupportedMessage(extension: String, mimeType: String): String {
         val label = if (extension.isNotBlank()) ".${extension.lowercase(Locale.US)}" else mimeType
@@ -724,41 +754,106 @@ class MetadataShredder(private val context: Context) {
         return "$token.$extension"
     }
 
-    private fun sanitizeFileName(rawName: String, extension: String): String {
-        val base = rawName
-            .substringAfterLast('/')
-            .substringAfterLast('\\')
-            .substringBeforeLast('.')
-            .replace(Regex("[^A-Za-z0-9._-]"), "_")
-            .trim('_')
-            .ifBlank { "clean_media" }
-        return "$base.$extension"
-    }
+    private fun sanitizeFileName(rawName: String, extension: String): String =
+        sanitizeFileNameStatic(rawName, extension)
 
     private fun ensureUniqueFileName(
         candidate: String,
         extension: String,
         usedNames: Set<String>
-    ): String {
-        if (!usedNames.contains(candidate.lowercase(Locale.US))) {
-            return candidate
-        }
-        val base = candidate.substringBeforeLast('.')
-        var counter = 2
-        while (true) {
-            val numbered = "${base}_$counter.$extension"
-            if (!usedNames.contains(numbered.lowercase(Locale.US))) {
-                return numbered
-            }
-            counter++
-        }
-    }
+    ): String = ensureUniqueFileNameStatic(candidate, extension, usedNames)
 
     companion object {
         private const val SHREDDED_DIR_NAME = "shredded"
         private const val RANDOM_NAME_LENGTH = 8
         private const val ALPHANUMERIC_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789"
         private const val DEFAULT_BUFFER_SIZE = 1024 * 1024
+        private const val MAX_MUXER_BUFFER_BYTES = 16 * 1024 * 1024
+        private const val IO_BUFFER_BYTES = 64 * 1024
+        private const val MAX_IMAGE_DIMENSION = 8192
+        private const val MAX_IMAGE_PIXELS = 36_000_000L
+
+        internal fun calculateInSampleSize(
+            width: Int,
+            height: Int,
+            maxDimension: Int = MAX_IMAGE_DIMENSION,
+            maxPixels: Long = MAX_IMAGE_PIXELS
+        ): Int {
+            if (width <= 0 || height <= 0) return 1
+            var sampleSize = 1
+            while ((width / sampleSize) > maxDimension ||
+                (height / sampleSize) > maxDimension ||
+                (width.toLong() / sampleSize) * (height.toLong() / sampleSize) > maxPixels
+            ) {
+                sampleSize *= 2
+            }
+            return sampleSize
+        }
+
+        internal fun resolveSafeOutputFile(baseDir: File, fileName: String): File? {
+            val cleanName = fileName.substringAfterLast('/').substringAfterLast('\\')
+            if (cleanName.isBlank() || cleanName == "." || cleanName == "..") return null
+            val candidate = File(baseDir, cleanName)
+            val baseCanonical = baseDir.canonicalPath + File.separator
+            return if (candidate.canonicalPath.startsWith(baseCanonical)) candidate else null
+        }
+
+        internal fun sanitizeFileNameStatic(rawName: String, extension: String): String {
+            val cleanedExt = extension
+                .lowercase(Locale.US)
+                .replace(Regex("[^a-z0-9]"), "")
+                .ifBlank { "bin" }
+            val stripped = rawName
+                .substringAfterLast('/')
+                .substringAfterLast('\\')
+            val withoutExt = if (stripped.contains('.')) {
+                stripped.substringBeforeLast('.')
+            } else {
+                stripped
+            }
+            val base = withoutExt
+                .replace("..", "_")
+                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .trim('_', '.')
+                .ifBlank { "clean_media" }
+            return "$base.$cleanedExt"
+        }
+
+        internal fun classifyMediaKindStatic(mimeType: String, extension: String): MediaKind {
+            val lowerMime = mimeType.lowercase(Locale.US)
+            val lowerExt = extension.lowercase(Locale.US)
+            if (lowerExt in UNSUPPORTED_CONTAINERS || lowerMime in UNSUPPORTED_MIMES) {
+                return MediaKind.UNSUPPORTED
+            }
+            return when {
+                lowerMime.startsWith("image/") || lowerExt in setOf("jpg", "jpeg", "png", "webp", "heic", "heif") ->
+                    MediaKind.IMAGE
+                lowerMime.startsWith("video/") || lowerExt in setOf("mp4", "m4v", "3gp", "3gpp", "webm") ->
+                    MediaKind.VIDEO
+                lowerMime.startsWith("audio/") || lowerExt in setOf("m4a", "aac") ->
+                    MediaKind.AUDIO
+                else -> MediaKind.UNSUPPORTED
+            }
+        }
+
+        internal fun ensureUniqueFileNameStatic(
+            candidate: String,
+            extension: String,
+            usedNames: Set<String>
+        ): String {
+            if (!usedNames.contains(candidate.lowercase(Locale.US))) {
+                return candidate
+            }
+            val base = candidate.substringBeforeLast('.')
+            var counter = 2
+            while (true) {
+                val numbered = "${base}_$counter.$extension"
+                if (!usedNames.contains(numbered.lowercase(Locale.US))) {
+                    return numbered
+                }
+                counter++
+            }
+        }
 
         private val UNSUPPORTED_CONTAINERS = setOf("mkv", "avi", "flv", "mov", "wmv", "ogg", "mp3", "wav", "flac")
         private val UNSUPPORTED_MIMES = setOf(
