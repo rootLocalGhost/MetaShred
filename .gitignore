@@ -3,12 +3,18 @@
 *.ap_
 *.aab
 *.dex
+*.idsig
 
 # Keystores & Signing
 *.jks
 *.keystore
 *.p12
 release-keystore.jks
+
+# Heap dumps & temp files
+*.hprof
+*.orig
+*.swp
 
 # Files for the ART/Dalvik VM
 *.class
