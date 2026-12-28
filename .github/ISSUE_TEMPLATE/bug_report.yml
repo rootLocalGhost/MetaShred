@@ -1,0 +1,63 @@
+name: Bug Report
+description: Report a crash, bug, or metadata removal issue in MetaShred.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not attach private photos, videos, or audio files. Use sample media if needed.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly.
+      placeholder: App failed to clean a selected file.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the steps needed to reproduce the bug.
+      placeholder: |
+        1. Open MetaShred.
+        2. Select a media file.
+        3. Tap Share or Save Copy.
+    validations:
+      required: true
+
+  - type: input
+    id: app_version
+    attributes:
+      label: MetaShred version
+      placeholder: "2.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: android_version
+    attributes:
+      label: Android version and device model
+      placeholder: "Android 15, Pixel 8"
+    validations:
+      required: true
+
+  - type: input
+    id: media_format
+    attributes:
+      label: Media format
+      placeholder: "JPEG, PNG, WebP, MP4, M4A, WebM"
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error message or logs
+      description: Paste any error text shown in the app.
+      render: text
+    validations:
+      required: false

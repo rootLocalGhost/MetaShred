@@ -1,0 +1,29 @@
+name: Feature Request
+description: Suggest a new feature, format, or UI improvement for MetaShred.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or need
+      description: Describe the problem you want MetaShred to solve.
+      placeholder: I want to clean a new media format on my device.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how the feature should work.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: offline_check
+    attributes:
+      label: Privacy check
+      options:
+        - label: This feature can work 100% on-device with no network permission.
+          required: true
