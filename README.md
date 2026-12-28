@@ -10,6 +10,16 @@
 
 ---
 
+## Screenshots
+
+<p align="center">
+  <img src="./assets/screenshots/first_screen.png" alt="MetaShred home screen" width="240" />
+  &nbsp;&nbsp;
+  <img src="./assets/screenshots/working_screen.png" alt="MetaShred processing screen" width="240" />
+  &nbsp;&nbsp;
+  <img src="./assets/screenshots/sharing_screen.png" alt="MetaShred review and share screen" width="240" />
+</p>
+
 ## Features
 
 - **Local metadata removal**: Strips EXIF tags, GPS coordinates, camera serial numbers, timestamps, XMP packets, MakerNotes, embedded thumbnails, and MP4/WebM container metadata atoms.
@@ -18,14 +28,23 @@
 - **Signature lime theme**: Uses a lime accent theme by default with **Light**, **Dark**, **Black (AMOLED)**, and **System** modes.
 - **Optional dynamic colors**: Users can enable Android 12+ wallpaper colors in Settings.
 - **Typography presets**: Choose **Google Sans Flex** (default), **Plus Jakarta Sans + Inter**, or **System Default** in Settings. **JetBrains Mono** displays filenames, sizes, and metadata values.
+- **Themed splash screen**: Matches the Light (`#F7F9F4`) and Dark (`#0D110A`) app theme on launch.
 - **Material 3 Expressive motion**: Uses spring physics, wavy progress indicators, and quiet tonal surfaces.
 - **In-app changelog**: View release notes directly from Settings -> What's New.
 - **High refresh rate support**: Requests the highest refresh rate mode that matches the current display resolution.
 
+## Documentation
+
+- [FEATURES.md](./FEATURES.md) — Full feature list and supported formats
+- [ARCHITECTURE.md](./ARCHITECTURE.md) — App flow, packages, and state model
+- [PRIVACY_AND_SECURITY.md](./PRIVACY_AND_SECURITY.md) — Privacy guarantees and hardening details
+- [CHANGELOG.md](./CHANGELOG.md) — Release history (also shown inside the app)
+- [CONTRIBUTING.md](./CONTRIBUTING.md) — Development rules and verification commands
+
 ## Project History
 
 - **v2.0.0**: Introduced the redesigned media shredding flow, batch review carousel, animated splash screen, and CI signing checks.
-- **v2.1.0**: Corrected the package ID (`com.rootlocalghost.metashred`), added the signature lime theme with 3 modes, bundled offline fonts, added Settings and Changelog sheets, redesigned the logo and animated hero SVG, hardened media processing against memory and path issues, added unit tests, and automated version and dependency management.
+- **v2.1.0**: Corrected the package ID (`com.rootlocalghost.metashred`), added the signature lime theme with 3 modes, bundled offline fonts, added Settings and Changelog sheets, redesigned the logo and animated hero SVG, themed the system splash screen, hardened media processing against memory and path issues, added unit tests, removed unused assets, added full project docs and GitHub templates, and automated version and dependency management.
 
 See [CHANGELOG.md](./CHANGELOG.md) for full release notes.
 
@@ -33,19 +52,26 @@ See [CHANGELOG.md](./CHANGELOG.md) for full release notes.
 
 ```text
 MetaShred/
-|-- .agents/              Agent guides, memory, and project history
-|-- .github/workflows/    CI test, lint, and signed release pipelines
+|-- .agents/                  Agent guides, memory, and project history
+|-- .github/
+|   |-- ISSUE_TEMPLATE/       Bug report and feature request forms
+|   |-- PULL_REQUEST_TEMPLATE.md
+|   `-- workflows/            CI test, lint, and APK-only release pipelines
 |-- app/
 |   |-- src/main/
-|   |   |-- assets/       Synced CHANGELOG.md and animated logo SVG
-|   |   |-- java/         Kotlin source (data, domain, ui, util)
-|   |   `-- res/          Adaptive icons, offline fonts, colors, XML config
-|   `-- src/test/         JVM unit tests
-|-- assets/               Brand logo SVG, PNG, and app screenshots
-|-- gradle/               Version catalog and Gradle wrapper
-|-- scripts/              One-command dependency update scripts
-|-- CHANGELOG.md          Single source of truth for release notes
-|-- version.properties    Centralized app versionCode and versionName
+|   |   |-- assets/           Synced CHANGELOG.md and animated logo SVG
+|   |   |-- java/             Kotlin source (data, domain, ui, util)
+|   |   `-- res/              Adaptive icons, themed splash, offline fonts, colors
+|   `-- src/test/             JVM unit tests
+|-- assets/                   Brand logo SVG, PNG, and app screenshots
+|-- gradle/                   Version catalog and Gradle wrapper
+|-- scripts/                  One-command dependency update scripts
+|-- ARCHITECTURE.md
+|-- CHANGELOG.md              Single source of truth for release notes
+|-- CONTRIBUTING.md
+|-- FEATURES.md
+|-- PRIVACY_AND_SECURITY.md
+|-- version.properties        Centralized app versionCode and versionName
 `-- README.md
 ```
 
@@ -67,7 +93,7 @@ MetaShred/
 # Build debug APK
 .\gradlew.bat assembleDebug
 
-# Build release APK
+# Build release APK only (no AAB)
 .\gradlew.bat assembleRelease
 ```
 
@@ -100,7 +126,7 @@ Run one command to update libraries, plugins, and the Gradle wrapper:
 
 ## Feedback
 
-To report a bug, ask a question, or suggest a feature, open an issue on GitHub:
+To report a bug, ask a question, or suggest a feature, open an issue using the templates on GitHub:
 https://github.com/rootLocalGhost/MetaShred/issues
 
 Include your Android version, device model, media format, and steps to reproduce the issue.
