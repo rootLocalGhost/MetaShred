@@ -30,10 +30,18 @@ class MetadataShredderHelpersTest {
     @Test
     fun classifyMediaKind_handlesSupportedAndUnsupportedFormats() {
         assertEquals(MediaKind.IMAGE, MetadataShredder.classifyMediaKindStatic("image/jpeg", "jpg"))
+        assertEquals(MediaKind.IMAGE, MetadataShredder.classifyMediaKindStatic("image/bmp", "bmp"))
+        assertEquals(MediaKind.IMAGE, MetadataShredder.classifyMediaKindStatic("image/avif", "avif"))
         assertEquals(MediaKind.VIDEO, MetadataShredder.classifyMediaKindStatic("video/mp4", "mp4"))
+        assertEquals(MediaKind.VIDEO, MetadataShredder.classifyMediaKindStatic("video/quicktime", "mov"))
+        assertEquals(MediaKind.VIDEO, MetadataShredder.classifyMediaKindStatic("video/x-matroska", "mkv"))
         assertEquals(MediaKind.AUDIO, MetadataShredder.classifyMediaKindStatic("audio/mp4", "m4a"))
-        assertEquals(MediaKind.UNSUPPORTED, MetadataShredder.classifyMediaKindStatic("video/x-matroska", "mkv"))
-        assertEquals(MediaKind.UNSUPPORTED, MetadataShredder.classifyMediaKindStatic("audio/mpeg", "mp3"))
+        assertEquals(MediaKind.AUDIO, MetadataShredder.classifyMediaKindStatic("audio/mpeg", "mp3"))
+        assertEquals(MediaKind.AUDIO, MetadataShredder.classifyMediaKindStatic("audio/flac", "flac"))
+        assertEquals(MediaKind.AUDIO, MetadataShredder.classifyMediaKindStatic("audio/wav", "wav"))
+        assertEquals(MediaKind.AUDIO, MetadataShredder.classifyMediaKindStatic("audio/ogg", "ogg"))
+        assertEquals(MediaKind.UNSUPPORTED, MetadataShredder.classifyMediaKindStatic("video/x-msvideo", "avi"))
+        assertEquals(MediaKind.UNSUPPORTED, MetadataShredder.classifyMediaKindStatic("video/x-flv", "flv"))
     }
 
     @Test
