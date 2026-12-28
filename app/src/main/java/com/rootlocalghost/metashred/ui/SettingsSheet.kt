@@ -338,7 +338,7 @@ fun SettingsSheet(
                     .clip(MaterialTheme.shapes.large)
                     .clickable {
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(ISSUES_URL))
-                        runCatching { context.startActivity(intent) }
+                        runCatching { context.startActivity(intent) }.getOrNull()
                     }
                     .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically

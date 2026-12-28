@@ -276,7 +276,7 @@ class ShredderViewModel(application: Application) : AndroidViewModel(application
                         if (copied) {
                             count++
                         } else {
-                            runCatching { resolver.delete(insertedUri, null, null) }
+                            runCatching { resolver.delete(insertedUri, null, null) }.getOrNull()
                         }
                     }
                 }

@@ -366,7 +366,7 @@ class MetadataShredder(private val context: Context) {
         } catch (_: Exception) {
             // Continue to MediaExtractor remux even if retriever misses optional atoms
         } finally {
-            runCatching { retriever.release() }
+            runCatching { retriever.release() }.getOrNull()
         }
 
         val muxerFormat = resolveMuxerOutputFormat(mimeType, extension)
@@ -478,8 +478,8 @@ class MetadataShredder(private val context: Context) {
                     (e.localizedMessage ?: "unsupported codec or track layout")
             )
         } finally {
-            runCatching { muxer?.release() }
-            runCatching { extractor.release() }
+            runCatching { muxer?.release() }.getOrNull()
+            runCatching { extractor.release() }.getOrNull()
         }
 
         return ShreddedItemResult(
