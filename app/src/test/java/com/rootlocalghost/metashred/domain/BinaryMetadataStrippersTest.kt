@@ -124,4 +124,53 @@ class BinaryMetadataStrippersTest {
             outFile.delete()
         }
     }
+
+    @Test
+    fun stripMp4MetadataAtomsInPlace_wipesAndroidManufacturerModelVersion() {
+        fun mp4Box(type: String, payload: ByteArray): ByteArray {
+            val total = 8 + payload.size
+            return ByteBuffer.allocate(total)
+                .order(ByteOrder.BIG_ENDIAN)
+                .putInt(total)
+                .put(type.toByteArray(Charsets.ISO_8859_1))
+                .put(payload)
+                .array()
+        }
+
+        val ftyp = mp4Box("ftyp", "isom".toByteArray(Charsets.ISO_8859_1))
+        val metaPayload = (
+            "com.android.version\u000014" +
+                "com.android.manufacturer\u0000Nothing" +
+                "com.android.model\u0000Phone (2)"
+            ).toByteArray(Charsets.ISO_8859_1)
+        val metaBox = mp4Box("meta", metaPayload)
+        val udtaBox = mp4Box("udta", "©xyz+23.8103+90.4125/".toByteArray(Charsets.ISO_8859_1))
+        val moov = mp4Box("moov", metaBox + udtaBox)
+        val mdat = mp4Box("mdat", byteArrayOf(1, 2, 3, 4, 5, 6))
+        val mp4Bytes = ftyp + moov + mdat
+
+        val tempFile = File.createTempFile("metashred_mp4_", ".mp4")
+        try {
+            tempFile.writeBytes(mp4Bytes)
+            val originalSize = tempFile.length()
+
+            val result = BinaryMetadataStrippers.stripMp4MetadataAtomsInPlace(tempFile)
+            val cleanedText = String(tempFile.readBytes(), Charsets.ISO_8859_1)
+
+            assertEquals(originalSize, tempFile.length())
+            assertTrue(result.removedLabels.contains("com.android.version"))
+            assertTrue(result.removedLabels.contains("com.android.manufacturer"))
+            assertTrue(result.removedLabels.contains("com.android.model"))
+            assertTrue(!cleanedText.contains("com.android.version"))
+            assertTrue(!cleanedText.contains("com.android.manufacturer"))
+            assertTrue(!cleanedText.contains("com.android.model"))
+            assertTrue(!cleanedText.contains("Nothing"))
+            assertTrue(!cleanedText.contains("Phone (2)"))
+            assertTrue(!cleanedText.contains("+23.8103"))
+            assertTrue(cleanedText.contains("free"))
+            assertTrue(cleanedText.contains("mdat"))
+        } finally {
+            tempFile.delete()
+        }
+    }
 }
