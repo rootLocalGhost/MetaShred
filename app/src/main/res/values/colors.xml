@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="dynamic_icon_background">#DCE5DF</color>
-    <color name="dynamic_icon_foreground">#1B3B2B</color>
-    <color name="dynamic_icon_accent">#3A6B52</color>
+    <color name="dynamic_icon_background">#0D110A</color>
+    <color name="dynamic_icon_foreground">#C3FF38</color>
+    <color name="dynamic_icon_accent">#B8F229</color>
 </resources>
