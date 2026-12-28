@@ -16,3 +16,9 @@
 - Added `OpenMultipleDocuments` picker for audio files and `coil-video` thumbnails.
 - Added JVM unit tests for `MetadataShredder` helpers and `ChangelogParser`.
 - Updated `README.md`, `CHANGELOG.md`, and `.agents/` documentation.
+- Added `values-night/themes.xml` and updated `values/themes.xml` + `values-v31/colors.xml` so the system splash screen matches the signature lime theme.
+- Removed unused `app/src/main/assets/logo.png`.
+- Cleared all unused `runCatching` Kotlin compiler warnings.
+- Added `ARCHITECTURE.md`, `FEATURES.md`, `PRIVACY_AND_SECURITY.md`, and `CONTRIBUTING.md`.
+- Added `.github/ISSUE_TEMPLATE/bug_report.yml`, `.github/ISSUE_TEMPLATE/feature_request.yml`, and `.github/PULL_REQUEST_TEMPLATE.md`.
+- Embedded real app screenshots in `README.md` and verified APK-only release build (`assembleRelease`, no AAB).
