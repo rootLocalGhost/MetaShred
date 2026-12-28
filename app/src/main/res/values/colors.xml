@@ -3,4 +3,6 @@
     <color name="dynamic_icon_background">#0D110A</color>
     <color name="dynamic_icon_foreground">#C3FF38</color>
     <color name="dynamic_icon_accent">#B8F229</color>
+    <color name="splash_bg_light">#F7F9F4</color>
+    <color name="splash_bg_dark">#0D110A</color>
 </resources>
