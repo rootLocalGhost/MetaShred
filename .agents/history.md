@@ -1,6 +1,6 @@
 # Project History
 
-## 2026-12-28 — v2.1.0 Production Polish
+## 2026-12-28 — v2.0.0 Production Polish
 
 - Audited repository structure, security, performance, and M3 Expressive UI.
 - Fixed package typo from `com.rootlocalghost.metashread` to `com.rootlocalghost.metashred`.

@@ -43,8 +43,8 @@
 
 ## Project History
 
-- **v2.0.0**: Introduced the redesigned media shredding flow, batch review carousel, animated splash screen, and CI signing checks.
-- **v2.1.0**: Corrected the package ID (`com.rootlocalghost.metashred`), added the signature lime theme with 3 modes, bundled offline fonts, added Settings and Changelog sheets, redesigned the logo and animated hero SVG, themed the system splash screen, hardened media processing against memory and path issues, added unit tests, removed unused assets, added full project docs and GitHub templates, and automated version and dependency management.
+- **v1.0.0**: Initial on-device media shredding flow, batch review carousel, animated splash screen, and CI signing checks.
+- **v2.0.0**: Corrected the package ID (`com.rootlocalghost.metashred`), added the signature lime theme with 3 modes, bundled offline fonts, added Settings and Changelog sheets, recolored the previous logo and adaptive icons with the lime palette, themed the system splash screen, added MP3/FLAC/WAV/OGG/Opus/MOV/MKV/AVIF/BMP/GIF support, added lossless JPEG/audio strippers and parallel batch shredding, hardened media processing, added unit tests, removed unused assets, added full docs and GitHub templates, and automated version and dependency management.
 
 See [CHANGELOG.md](./CHANGELOG.md) for full release notes.
 
