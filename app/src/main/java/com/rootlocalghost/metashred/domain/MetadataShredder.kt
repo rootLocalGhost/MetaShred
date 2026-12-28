@@ -15,16 +15,23 @@ import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.security.SecureRandom
+import java.util.Collections
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 enum class MediaKind {
     IMAGE,
@@ -72,16 +79,23 @@ class MetadataShredder(private val context: Context) {
         onProgress: (completed: Int) -> Unit
     ): List<ShreddedItemResult> = withContext(Dispatchers.IO) {
         purgeShreddedCache()
-        val results = mutableListOf<ShreddedItemResult>()
-        val usedNames = mutableSetOf<String>()
+        val usedNames = Collections.synchronizedSet(mutableSetOf<String>())
+        val completedCount = AtomicInteger(0)
+        val parallelism = Runtime.getRuntime().availableProcessors().coerceIn(2, MAX_PARALLEL_JOBS)
+        val semaphore = Semaphore(parallelism)
 
-        uris.forEachIndexed { index, uri ->
-            currentCoroutineContext().ensureActive()
-            val result = shredSingle(uri, randomizeFilenames, usedNames)
-            results.add(result)
-            onProgress(index + 1)
+        coroutineScope {
+            uris.map { uri ->
+                async {
+                    semaphore.withPermit {
+                        currentCoroutineContext().ensureActive()
+                        val result = shredSingle(uri, randomizeFilenames, usedNames)
+                        onProgress(completedCount.incrementAndGet())
+                        result
+                    }
+                }
+            }.awaitAll()
         }
-        results
     }
 
     fun applyFilenamePreference(
@@ -160,12 +174,15 @@ class MetadataShredder(private val context: Context) {
             )
         }
 
-        val initialTargetName = if (randomizeFilenames) {
-            randomName
-        } else {
-            ensureUniqueFileName(originalName, extension, usedNames)
+        val initialTargetName = synchronized(usedNames) {
+            val chosen = if (randomizeFilenames) {
+                randomName
+            } else {
+                ensureUniqueFileName(originalName, extension, usedNames)
+            }
+            usedNames.add(chosen.lowercase(Locale.US))
+            chosen
         }
-        usedNames.add(initialTargetName.lowercase(Locale.US))
 
         return when (mediaKind) {
             MediaKind.IMAGE -> shredImage(
@@ -177,7 +194,30 @@ class MetadataShredder(private val context: Context) {
                 mimeType = detectedMime,
                 originalSizeBytes = sizeBytes
             )
-            MediaKind.VIDEO, MediaKind.AUDIO -> shredMediaContainer(
+            MediaKind.AUDIO -> {
+                when (extension.lowercase(Locale.US)) {
+                    "mp3" -> shredMp3(
+                        uri, originalName, randomName, initialTargetName, extension, detectedMime, sizeBytes
+                    )
+                    "flac" -> shredFlac(
+                        uri, originalName, randomName, initialTargetName, extension, detectedMime, sizeBytes
+                    )
+                    "wav" -> shredWav(
+                        uri, originalName, randomName, initialTargetName, extension, detectedMime, sizeBytes
+                    )
+                    else -> shredMediaContainer(
+                        uri = uri,
+                        originalName = originalName,
+                        randomName = randomName,
+                        targetName = initialTargetName,
+                        extension = extension,
+                        mimeType = detectedMime,
+                        mediaKind = mediaKind,
+                        originalSizeBytes = sizeBytes
+                    )
+                }
+            }
+            MediaKind.VIDEO -> shredMediaContainer(
                 uri = uri,
                 originalName = originalName,
                 randomName = randomName,
@@ -214,6 +254,48 @@ class MetadataShredder(private val context: Context) {
             }
         } catch (_: Exception) {
             // If EXIF parsing fails on a malformed header, proceed with pixel-level decode/re-encode
+        }
+
+        val isJpeg = mimeType.equals("image/jpeg", ignoreCase = true) ||
+            extension.equals("jpg", ignoreCase = true) ||
+            extension.equals("jpeg", ignoreCase = true)
+        val canUseLosslessJpegStrip = isJpeg &&
+            (orientation == ExifInterface.ORIENTATION_NORMAL ||
+                orientation == ExifInterface.ORIENTATION_UNDEFINED)
+
+        if (canUseLosslessJpegStrip) {
+            val outFile = resolveSafeOutputFile(shreddedDir, targetName)
+            if (outFile != null) {
+                val stripResult = runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(outFile).use { fos ->
+                            BinaryMetadataStrippers.stripJpegSegments(input, fos)
+                        }
+                    }
+                }.getOrNull()
+
+                if (stripResult != null && outFile.exists() && outFile.length() > 0L) {
+                    val tags = if (wipedTags.isNotEmpty()) {
+                        wipedTags
+                    } else {
+                        stripResult.removedLabels.map { MetadataTag("JPEG Segment", it, "Removed") }
+                    }
+                    return ShreddedItemResult(
+                        sourceUri = uri,
+                        originalFileName = originalName,
+                        randomizedFileName = randomName,
+                        extension = "jpg",
+                        mimeType = "image/jpeg",
+                        mediaKind = MediaKind.IMAGE,
+                        shreddedFile = outFile,
+                        originalSizeBytes = originalSizeBytes,
+                        shreddedSizeBytes = outFile.length(),
+                        wipedTags = tags,
+                        isSupported = true
+                    )
+                }
+                outFile.delete()
+            }
         }
 
         val decodedBitmap = try {
@@ -438,7 +520,7 @@ class MetadataShredder(private val context: Context) {
 
             muxer.start()
 
-            val buffer = ByteBuffer.allocate(maxBufferSize)
+            val buffer = ByteBuffer.allocateDirect(maxBufferSize)
             val bufferInfo = MediaCodec.BufferInfo()
 
             while (true) {
@@ -652,6 +734,134 @@ class MetadataShredder(private val context: Context) {
         return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
     }
 
+    private fun shredMp3(
+        uri: Uri,
+        originalName: String,
+        randomName: String,
+        targetName: String,
+        extension: String,
+        mimeType: String,
+        originalSizeBytes: Long
+    ): ShreddedItemResult {
+        val outFile = resolveSafeOutputFile(shreddedDir, targetName)
+            ?: return unsupportedResult(uri, originalName, randomName, extension, mimeType, MediaKind.AUDIO, originalSizeBytes, "Output path validation failed.")
+        return runCatching {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw IllegalStateException("Cannot read MP3 stream")
+            val result = BinaryMetadataStrippers.stripMp3Metadata(bytes, outFile)
+            ShreddedItemResult(
+                sourceUri = uri,
+                originalFileName = originalName,
+                randomizedFileName = randomName,
+                extension = "mp3",
+                mimeType = "audio/mpeg",
+                mediaKind = MediaKind.AUDIO,
+                shreddedFile = outFile,
+                originalSizeBytes = originalSizeBytes,
+                shreddedSizeBytes = outFile.length(),
+                wipedTags = result.removedLabels.map { MetadataTag("Audio Tag", it, "Removed") },
+                isSupported = true
+            )
+        }.getOrElse { e ->
+            outFile.delete()
+            unsupportedResult(uri, originalName, randomName, extension, mimeType, MediaKind.AUDIO, originalSizeBytes, "MP3 strip failed: ${e.localizedMessage ?: "I/O error"}")
+        }
+    }
+
+    private fun shredFlac(
+        uri: Uri,
+        originalName: String,
+        randomName: String,
+        targetName: String,
+        extension: String,
+        mimeType: String,
+        originalSizeBytes: Long
+    ): ShreddedItemResult {
+        val outFile = resolveSafeOutputFile(shreddedDir, targetName)
+            ?: return unsupportedResult(uri, originalName, randomName, extension, mimeType, MediaKind.AUDIO, originalSizeBytes, "Output path validation failed.")
+        return runCatching {
+            val result = context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(outFile).use { fos ->
+                    BinaryMetadataStrippers.stripFlacMetadata(input, fos)
+                }
+            } ?: throw IllegalStateException("Invalid FLAC container")
+            ShreddedItemResult(
+                sourceUri = uri,
+                originalFileName = originalName,
+                randomizedFileName = randomName,
+                extension = "flac",
+                mimeType = "audio/flac",
+                mediaKind = MediaKind.AUDIO,
+                shreddedFile = outFile,
+                originalSizeBytes = originalSizeBytes,
+                shreddedSizeBytes = outFile.length(),
+                wipedTags = result.removedLabels.map { MetadataTag("FLAC Block", it, "Removed") },
+                isSupported = true
+            )
+        }.getOrElse { e ->
+            outFile.delete()
+            unsupportedResult(uri, originalName, randomName, extension, mimeType, MediaKind.AUDIO, originalSizeBytes, "FLAC strip failed: ${e.localizedMessage ?: "invalid container"}")
+        }
+    }
+
+    private fun shredWav(
+        uri: Uri,
+        originalName: String,
+        randomName: String,
+        targetName: String,
+        extension: String,
+        mimeType: String,
+        originalSizeBytes: Long
+    ): ShreddedItemResult {
+        val outFile = resolveSafeOutputFile(shreddedDir, targetName)
+            ?: return unsupportedResult(uri, originalName, randomName, extension, mimeType, MediaKind.AUDIO, originalSizeBytes, "Output path validation failed.")
+        return runCatching {
+            val result = context.contentResolver.openInputStream(uri)?.use { input ->
+                BinaryMetadataStrippers.stripWavMetadata(input, outFile)
+            } ?: throw IllegalStateException("Invalid RIFF/WAV container")
+            ShreddedItemResult(
+                sourceUri = uri,
+                originalFileName = originalName,
+                randomizedFileName = randomName,
+                extension = "wav",
+                mimeType = "audio/wav",
+                mediaKind = MediaKind.AUDIO,
+                shreddedFile = outFile,
+                originalSizeBytes = originalSizeBytes,
+                shreddedSizeBytes = outFile.length(),
+                wipedTags = result.removedLabels.map { MetadataTag("WAV Chunk", it, "Removed") },
+                isSupported = true
+            )
+        }.getOrElse { e ->
+            outFile.delete()
+            unsupportedResult(uri, originalName, randomName, extension, mimeType, MediaKind.AUDIO, originalSizeBytes, "WAV strip failed: ${e.localizedMessage ?: "invalid container"}")
+        }
+    }
+
+    private fun unsupportedResult(
+        uri: Uri,
+        originalName: String,
+        randomName: String,
+        extension: String,
+        mimeType: String,
+        mediaKind: MediaKind,
+        originalSizeBytes: Long,
+        message: String
+    ) = ShreddedItemResult(
+        sourceUri = uri,
+        originalFileName = originalName,
+        randomizedFileName = randomName,
+        extension = extension,
+        mimeType = mimeType,
+        mediaKind = mediaKind,
+        shreddedFile = null,
+        originalSizeBytes = originalSizeBytes,
+        shreddedSizeBytes = 0L,
+        wipedTags = emptyList(),
+        isSupported = false,
+        errorMessage = message
+    )
+
     private fun resolveImageEncodeSpec(
         mimeType: String,
         extension: String
@@ -660,7 +870,8 @@ class MetadataShredder(private val context: Context) {
         val lowerExt = extension.lowercase(Locale.US)
 
         return when {
-            lowerMime == "image/png" || lowerExt == "png" ->
+            lowerMime in setOf("image/png", "image/bmp", "image/x-ms-bmp", "image/gif") ||
+                lowerExt in setOf("png", "bmp", "gif") ->
                 Triple(Bitmap.CompressFormat.PNG, "png", "image/png")
             lowerMime == "image/webp" || lowerExt == "webp" -> {
                 val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -683,10 +894,13 @@ class MetadataShredder(private val context: Context) {
             lowerExt in UNSUPPORTED_CONTAINERS || lowerMime in UNSUPPORTED_MIMES -> null
             lowerExt == "webm" || lowerMime == "video/webm" || lowerMime == "audio/webm" ->
                 MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM
+            (lowerExt in setOf("ogg", "opus") || lowerMime in setOf("audio/ogg", "audio/opus")) &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG
             lowerExt == "3gp" || lowerExt == "3gpp" || lowerMime == "video/3gpp" ->
                 MediaMuxer.OutputFormat.MUXER_OUTPUT_3GPP
-            lowerExt in setOf("mp4", "m4a", "m4v", "aac") ||
-                lowerMime in setOf("video/mp4", "audio/mp4", "audio/m4a", "audio/aac") ->
+            lowerExt in setOf("mp4", "m4a", "m4v", "aac", "mov", "mkv") ||
+                lowerMime in setOf("video/mp4", "audio/mp4", "audio/m4a", "audio/aac", "video/quicktime", "video/x-matroska") ->
                 MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
             else -> null
         }
@@ -697,7 +911,7 @@ class MetadataShredder(private val context: Context) {
 
     private fun buildUnsupportedMessage(extension: String, mimeType: String): String {
         val label = if (extension.isNotBlank()) ".${extension.lowercase(Locale.US)}" else mimeType
-        return "Container $label is not supported by Android's native MediaMuxer. Supported: JPEG, PNG, WebP, HEIC, MP4, M4A, 3GP, WebM."
+        return "Format $label is not supported. Supported: JPEG, PNG, WebP, HEIC, AVIF, BMP, GIF, MP4, MOV, MKV, M4A, 3GP, WebM, OGG, Opus, MP3, FLAC, WAV."
     }
 
     private fun queryFileDetails(uri: Uri): Pair<String, Long> {
@@ -769,6 +983,7 @@ class MetadataShredder(private val context: Context) {
         private const val ALPHANUMERIC_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789"
         private const val DEFAULT_BUFFER_SIZE = 1024 * 1024
         private const val MAX_MUXER_BUFFER_BYTES = 16 * 1024 * 1024
+        private const val MAX_PARALLEL_JOBS = 4
         private const val IO_BUFFER_BYTES = 64 * 1024
         private const val MAX_IMAGE_DIMENSION = 8192
         private const val MAX_IMAGE_PIXELS = 36_000_000L
@@ -826,11 +1041,14 @@ class MetadataShredder(private val context: Context) {
                 return MediaKind.UNSUPPORTED
             }
             return when {
-                lowerMime.startsWith("image/") || lowerExt in setOf("jpg", "jpeg", "png", "webp", "heic", "heif") ->
+                lowerMime.startsWith("image/") ||
+                    lowerExt in setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "avif", "bmp", "gif") ->
                     MediaKind.IMAGE
-                lowerMime.startsWith("video/") || lowerExt in setOf("mp4", "m4v", "3gp", "3gpp", "webm") ->
+                lowerMime.startsWith("video/") ||
+                    lowerExt in setOf("mp4", "m4v", "3gp", "3gpp", "webm", "mov", "mkv") ->
                     MediaKind.VIDEO
-                lowerMime.startsWith("audio/") || lowerExt in setOf("m4a", "aac") ->
+                lowerMime.startsWith("audio/") ||
+                    lowerExt in setOf("m4a", "aac", "mp3", "flac", "wav", "ogg", "opus") ->
                     MediaKind.AUDIO
                 else -> MediaKind.UNSUPPORTED
             }
@@ -855,15 +1073,11 @@ class MetadataShredder(private val context: Context) {
             }
         }
 
-        private val UNSUPPORTED_CONTAINERS = setOf("mkv", "avi", "flv", "mov", "wmv", "ogg", "mp3", "wav", "flac")
+        private val UNSUPPORTED_CONTAINERS = setOf("avi", "flv", "wmv")
         private val UNSUPPORTED_MIMES = setOf(
-            "video/x-matroska",
-            "audio/x-matroska",
             "video/x-msvideo",
-            "video/quicktime",
-            "audio/mpeg",
-            "audio/wav",
-            "audio/flac"
+            "video/x-flv",
+            "video/x-ms-wmv"
         )
     }
 }
