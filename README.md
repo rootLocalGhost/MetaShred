@@ -13,11 +13,11 @@
 ## Screenshots
 
 <p align="center">
-  <img src="./assets/screenshots/first_screen.png" alt="MetaShred home screen" width="240" />
+  <img src="./assets/screenshots/main_screen.png" alt="MetaShred home screen" width="240" />
   &nbsp;&nbsp;
   <img src="./assets/screenshots/working_screen.png" alt="MetaShred processing screen" width="240" />
   &nbsp;&nbsp;
-  <img src="./assets/screenshots/sharing_screen.png" alt="MetaShred review and share screen" width="240" />
+  <img src="./assets/screenshots/settings_screen.png" alt="MetaShred review and share screen" width="240" />
 </p>
 
 ## Features
